@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Kumaş Dükkanı</string>
+    <string name="title_activity_main">Kumaş Dükkanı</string>
+    <string name="package_name">com.kumasdukkani.studio</string>
+    <string name="custom_url_scheme">com.kumasdukkani.studio</string>
+</resources>
