@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { FabricFacts } from "@/components/FabricFacts";
 import {
   colorFamilies,
   environments,
@@ -16,6 +17,8 @@ type FabricArchiveProps = {
   selectedId: string;
   onSelect: (id: string) => void;
   onOpenStudio: () => void;
+  favorites: string[];
+  onToggleFavorite: (id: string) => void;
 };
 
 function Chip({
@@ -48,27 +51,31 @@ export function FabricArchive({
   selectedId,
   onSelect,
   onOpenStudio,
+  favorites,
+  onToggleFavorite,
 }: FabricArchiveProps) {
   const [code, setCode] = useState("");
   const [color, setColor] = useState<ColorFamily | "Hepsi">("Hepsi");
   const [texture, setTexture] = useState<Texture | "Hepsi">("Hepsi");
   const [environment, setEnvironment] = useState<Environment | "Hepsi">("Hepsi");
+  const [onlyStars, setOnlyStars] = useState(false);
 
   const visible = useMemo(() => {
     const query = code.trim().toLocaleLowerCase("tr");
     return fabrics.filter((item) => {
       if (item.hidden) return false;
+      if (onlyStars && !favorites.includes(item.id)) return false;
       if (query && !item.code.toLocaleLowerCase("tr").includes(query)) return false;
       if (color !== "Hepsi" && item.colorFamily !== color) return false;
       if (texture !== "Hepsi" && item.texture !== texture) return false;
       if (environment !== "Hepsi" && item.environment !== environment) return false;
       return true;
     });
-  }, [fabrics, code, color, texture, environment]);
+  }, [fabrics, code, color, texture, environment, onlyStars, favorites]);
 
   const hiddenCount = fabrics.filter((item) => item.hidden).length;
   const filtersOn =
-    code.trim() !== "" || color !== "Hepsi" || texture !== "Hepsi" || environment !== "Hepsi";
+    onlyStars || code.trim() !== "" || color !== "Hepsi" || texture !== "Hepsi" || environment !== "Hepsi";
 
   return (
     <section className="w-full max-w-full pb-10">
@@ -81,7 +88,7 @@ export function FabricArchive({
               {hiddenCount > 0 ? ` · ${hiddenCount} gizli` : ""}
             </p>
           </div>
-          <label className="block min-w-[240px] flex-1">
+          <label className="block w-full min-w-0 sm:max-w-md sm:flex-1">
             <span className="mb-2 block text-lg font-semibold">Kumaş kodu</span>
             <input
               value={code}
@@ -92,6 +99,9 @@ export function FabricArchive({
           </label>
         </div>
 
+        <FilterRow label="Kayıt">
+          <Chip active={onlyStars} label="Favoriler" onClick={() => setOnlyStars((value) => !value)} />
+        </FilterRow>
         <FilterRow label="Renk">
           <Chip active={color === "Hepsi"} label="Hepsi" onClick={() => setColor("Hepsi")} />
           {colorFamilies.map((item) => (
@@ -134,6 +144,7 @@ export function FabricArchive({
             type="button"
             onClick={() => {
               setCode("");
+              setOnlyStars(false);
               setColor("Hepsi");
               setTexture("Hepsi");
               setEnvironment("Hepsi");
@@ -177,6 +188,11 @@ export function FabricArchive({
                       {formatLira(item.pricePerMeter)} / metre
                     </p>
                   </button>
+                  <FabricFacts
+                    fabric={item}
+                    favorite={favorites.includes(item.id)}
+                    onToggleFavorite={onToggleFavorite}
+                  />
                   {selected ? (
                     <button
                       type="button"
@@ -200,7 +216,7 @@ function FilterRow({ label, children }: { label: string; children: ReactNode }) 
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
       <p className="w-24 shrink-0 pt-2 text-lg font-semibold">{label}</p>
-      <div className="flex min-w-0 flex-wrap gap-2">{children}</div>
+      <div className="flex min-w-0 max-w-full flex-wrap gap-2">{children}</div>
     </div>
   );
 }

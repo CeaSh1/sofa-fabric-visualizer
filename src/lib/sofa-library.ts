@@ -1,8 +1,24 @@
+export const sofaCategories = [
+  { id: "all", name: "Tümü" },
+  { id: "seat", name: "Oturma" },
+  { id: "corner", name: "Köşe" },
+  { id: "classic", name: "Klasik" },
+  { id: "extra", name: "Puf" },
+] as const;
+
+export type SofaCategory = (typeof sofaCategories)[number]["id"];
+
 export const builtinSofas = [
-  { id: "builtin-modern", name: "Modern üçlü", shape: "modern" },
-  { id: "builtin-chesterfield", name: "Chesterfield", shape: "chesterfield" },
-  { id: "builtin-sectional", name: "Köşe takımı", shape: "sectional" },
-  { id: "builtin-armchair", name: "Berjer", shape: "armchair" },
+  { id: "builtin-modern", name: "Üçlü", shape: "modern", category: "seat" },
+  { id: "builtin-loveseat", name: "İkili", shape: "loveseat", category: "seat" },
+  { id: "builtin-single", name: "Tekli", shape: "single", category: "seat" },
+  { id: "builtin-armchair", name: "Berjer", shape: "armchair", category: "seat" },
+  { id: "builtin-minimal", name: "Minimal", shape: "minimal", category: "seat" },
+  { id: "builtin-sectional", name: "L köşe", shape: "sectional", category: "corner" },
+  { id: "builtin-ushape", name: "U koltuk", shape: "ushape", category: "corner" },
+  { id: "builtin-modular", name: "Modüler", shape: "modular", category: "corner" },
+  { id: "builtin-chesterfield", name: "Chester", shape: "chesterfield", category: "classic" },
+  { id: "builtin-ottoman", name: "Puf", shape: "ottoman", category: "extra" },
 ] as const;
 
 export type SofaShape = (typeof builtinSofas)[number]["shape"];

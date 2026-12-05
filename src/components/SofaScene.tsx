@@ -12,10 +12,13 @@ import {
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { Fabric, Texture } from "@/data/fabrics";
 import { buildSofa } from "@/lib/build-sofas";
+import { legById, type LegFinish } from "@/lib/cloth-parts";
 import { buildPlaced, type PlacedItem } from "@/lib/room-props";
 import type { SofaShape } from "@/lib/sofa-library";
+import { applyLightPreset, type LightPreset, type LightRig } from "@/lib/light-presets";
 import { makeSkyTexture, makeWoodMaterial } from "@/lib/surface-textures";
 
 export type SofaModel =
@@ -52,6 +55,13 @@ export function clampPiece(x: number, z: number): { x: number; z: number } {
 
 type SofaSceneProps = {
   fabric: Fabric;
+  pillow: Fabric;
+  legId: LegFinish;
+  bodyScale: number;
+  bodySheen: number;
+  pillowScale: number;
+  pillowSheen: number;
+  sofaScale?: number;
   model: SofaModel;
   room: RoomColors;
   pieces: PlacedItem[];
@@ -60,9 +70,11 @@ type SofaSceneProps = {
   selectedName: string;
   onPose?: (id: string, pose: PiecePose) => void;
   onSelectPiece?: (id: string) => void;
+  onClothHit?: (part: "body" | "pillow" | "leg") => void;
   apiRef?: RefObject<SofaSceneHandle | null>;
   onDropFabric?: (id: string) => void;
   onDragHover?: (over: boolean) => void;
+  lightPreset?: LightPreset;
 };
 
 const SKIP_CLOTH = /leg|wood|metal|frame|ayak|iskelet|feet|foot|base/i;
@@ -70,19 +82,19 @@ const SKIP_CLOTH = /leg|wood|metal|frame|ayak|iskelet|feet|foot|base/i;
 function finishFor(texture: Texture) {
   switch (texture) {
     case "Kadife":
-      return { roughness: 0.72, metalness: 0.02 };
+      return { roughness: 0.68, metalness: 0.02, sheen: 0.72, sheenRoughness: 0.35, env: 0.42 };
     case "Deri":
-      return { roughness: 0.36, metalness: 0.14 };
+      return { roughness: 0.34, metalness: 0.18, sheen: 0.18, sheenRoughness: 0.45, env: 0.7 };
     case "Keten":
-      return { roughness: 0.96, metalness: 0 };
+      return { roughness: 0.94, metalness: 0, sheen: 0.08, sheenRoughness: 0.8, env: 0.16 };
     case "Pamuk":
-      return { roughness: 0.9, metalness: 0 };
+      return { roughness: 0.9, metalness: 0, sheen: 0.06, sheenRoughness: 0.85, env: 0.14 };
     case "Bukle":
-      return { roughness: 1, metalness: 0 };
+      return { roughness: 1, metalness: 0, sheen: 0.12, sheenRoughness: 0.9, env: 0.12 };
     case "Şönil":
-      return { roughness: 0.84, metalness: 0 };
+      return { roughness: 0.8, metalness: 0, sheen: 0.4, sheenRoughness: 0.5, env: 0.28 };
     case "Tüvit":
-      return { roughness: 0.93, metalness: 0 };
+      return { roughness: 0.92, metalness: 0, sheen: 0.1, sheenRoughness: 0.8, env: 0.16 };
   }
 }
 
@@ -159,6 +171,19 @@ function paintImage(src: string) {
   });
 }
 
+function seatOnFloor(group: THREE.Object3D, scale: number) {
+  const kept = group.position.y;
+  group.position.y = 0;
+  group.scale.set(scale, scale, scale);
+  group.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(group);
+  if (box.isEmpty() || !Number.isFinite(box.min.y)) {
+    group.position.y = kept;
+    return;
+  }
+  group.position.y = -box.min.y;
+}
+
 function placeOnFloor(group: THREE.Object3D, targetWidth: number) {
   group.updateMatrixWorld(true);
   const first = new THREE.Box3().setFromObject(group);
@@ -173,15 +198,27 @@ function placeOnFloor(group: THREE.Object3D, targetWidth: number) {
   group.position.y -= box.min.y;
 }
 
-function dressImported(root: THREE.Object3D, cloth: THREE.Material) {
+function dressImported(
+  root: THREE.Object3D,
+  body: THREE.Material,
+  pillow: THREE.Material,
+  leg: THREE.Material,
+) {
   root.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     object.castShadow = true;
     object.receiveShadow = true;
     const materials = Array.isArray(object.material) ? object.material : [object.material];
-    const label = `${object.name} ${materials.map((item) => item.name).join(" ")}`;
-    if (SKIP_CLOTH.test(label)) return;
-    object.material = cloth;
+    const label = `${object.name} ${object.userData.part ?? ""} ${materials.map((item) => item.name).join(" ")}`;
+    if (object.userData.part === "leg" || SKIP_CLOTH.test(label)) {
+      object.material = leg;
+      return;
+    }
+    if (object.userData.part === "pillow" || /pillow|kirlent|yastik|cushion/i.test(label)) {
+      object.material = pillow;
+      return;
+    }
+    object.material = body;
   });
 }
 
@@ -205,6 +242,13 @@ function paleTint(hex: string) {
 function SofaSceneComponent(
   {
     fabric,
+    pillow,
+    legId,
+    bodyScale,
+    bodySheen,
+    pillowScale,
+    pillowSheen,
+    sofaScale = 1,
     model,
     room,
     pieces,
@@ -213,21 +257,30 @@ function SofaSceneComponent(
     selectedName,
     onPose,
     onSelectPiece,
+    onClothHit,
     apiRef,
-    onDropFabric,
-    onDragHover,
-  }: SofaSceneProps,
+  onDropFabric,
+  onDragHover,
+  lightPreset = "day",
+}: SofaSceneProps,
   ref: ForwardedRef<SofaSceneHandle>,
 ) {
   const mountRef = useRef<HTMLDivElement>(null);
   const clothRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const pillowRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const legRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const mapRef = useRef<THREE.CanvasTexture | null>(null);
+  const pillowMapRef = useRef<THREE.CanvasTexture | null>(null);
   const bumpRef = useRef<THREE.CanvasTexture | null>(null);
+  const pillowBumpRef = useRef<THREE.CanvasTexture | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sofaRootRef = useRef<THREE.Group | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
+  const lightRigRef = useRef<LightRig | null>(null);
+  const lightPresetRef = useRef(lightPreset);
+  lightPresetRef.current = lightPreset;
   const wallMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const rugMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const rugEdgeMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
@@ -236,14 +289,18 @@ function SofaSceneComponent(
   const groupsRef = useRef<Record<string, THREE.Group>>({});
   const woodRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const piecesRef = useRef(pieces);
+  const sofaScaleRef = useRef(sofaScale);
+  sofaScaleRef.current = sofaScale;
   const spinRef = useRef<THREE.Group | null>(null);
   const draggingIdRef = useRef<string | null>(null);
   const dragModeRef = useRef<"move" | "spin" | null>(null);
   const spinAngleRef = useRef(0);
   const onPoseRef = useRef(onPose);
   const onSelectPieceRef = useRef(onSelectPiece);
+  const onClothHitRef = useRef(onClothHit);
   onPoseRef.current = onPose;
   onSelectPieceRef.current = onSelectPiece;
+  onClothHitRef.current = onClothHit;
   piecesRef.current = pieces;
   const raycasterRef = useRef(new THREE.Raycaster());
   const dropFabricRef = useRef(onDropFabric);
@@ -305,6 +362,11 @@ function SofaSceneComponent(
     },
   });
 
+  useEffect(() => {
+    if (!lightRigRef.current) return;
+    applyLightPreset(lightRigRef.current, lightPreset);
+  }, [lightPreset, sceneReady]);
+
   useImperativeHandle(ref, () => api.current);
   useEffect(() => {
     if (!apiRef) return;
@@ -329,9 +391,9 @@ function SofaSceneComponent(
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 0.96;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.style.touchAction = "none";
     const stopPageScroll = (event: TouchEvent) => {
@@ -382,15 +444,20 @@ function SofaSceneComponent(
     controls.enableDamping = true;
     controls.enablePan = false;
     controls.minDistance = 1.5;
-    controls.maxDistance = 8;
+    controls.maxDistance = 10;
     controls.minPolarAngle = 0.4;
     controls.maxPolarAngle = Math.PI / 2.05;
     controls.update();
     controlsRef.current = controls;
 
-    scene.add(new THREE.AmbientLight("#fff4e8", 0.28));
-    scene.add(new THREE.HemisphereLight("#fff8ee", "#cbb59a", 0.55));
-    const sun = new THREE.DirectionalLight("#fff3e4", 2.35);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const environment = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = environment.texture;
+    pmrem.dispose();
+    const ambient = new THREE.AmbientLight("#fff4e8", 0.22);
+    const hemi = new THREE.HemisphereLight("#fff8ee", "#b89a78", 0.72);
+    scene.add(ambient, hemi);
+    const sun = new THREE.DirectionalLight("#fff1dc", 1.55);
     sun.position.set(3.4, 5.2, 2.4);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -479,6 +546,8 @@ function SofaSceneComponent(
     daylight.position.set(0.2, 2.6, -2.4);
     daylight.target.position.set(0, 0.7, 1.4);
     scene.add(daylight, daylight.target);
+    lightRigRef.current = { renderer, ambient, hemi, sun, fill, daylight };
+    applyLightPreset(lightRigRef.current, lightPresetRef.current);
 
     const curtainMat = new THREE.MeshStandardMaterial({
       color: room.curtain,
@@ -503,12 +572,24 @@ function SofaSceneComponent(
     rod.position.set(0, 2.68, windowZ + 0.1);
     scene.add(rod);
 
-    const cloth = new THREE.MeshStandardMaterial({
+    const cloth = new THREE.MeshPhysicalMaterial({
       color: "#ffffff",
       roughness: 0.8,
       metalness: 0,
+      sheen: 0.2,
+      sheenRoughness: 0.6,
+      sheenColor: new THREE.Color("#f3e6d4"),
+      envMapIntensity: 0.28,
     });
     clothRef.current = cloth;
+    const pillowMat = cloth.clone();
+    pillowRef.current = pillowMat;
+    const legMat = new THREE.MeshStandardMaterial({
+      color: legById(legId).hex,
+      roughness: legById(legId).roughness,
+      metalness: legById(legId).metalness,
+    });
+    legRef.current = legMat;
     const propWood = makeWoodMaterial();
     woodRef.current = propWood;
 
@@ -571,6 +652,22 @@ function SofaSceneComponent(
       return true;
     };
 
+    const clothUnder = (event: PointerEvent) => {
+      if (!aim(event)) return null;
+      const roots = [sofaRootRef.current, ...Object.values(groupsRef.current)].filter(
+        (item): item is THREE.Group => Boolean(item),
+      );
+      const hits = dragRay.intersectObjects(roots, true);
+      let node: THREE.Object3D | null = hits[0]?.object ?? null;
+      while (node) {
+        const part = node.userData.part;
+        if (part === "pillow" || part === "leg" || part === "body") return part as "pillow" | "leg" | "body";
+        if (/kirlent|pillow|yastik/i.test(node.name)) return "pillow" as const;
+        node = node.parent;
+      }
+      return null;
+    };
+
     const pickPiece = (event: PointerEvent): string | null => {
       if (!aim(event)) return null;
       const targets = Object.values(groupsRef.current).filter((group) => group.visible);
@@ -608,6 +705,12 @@ function SofaSceneComponent(
         dragModeRef.current = "spin";
         spinAngleRef.current = Math.atan2(point.x - group.position.x, point.z - group.position.z);
         controls.enabled = false;
+        return;
+      }
+      const cloth = clothUnder(event);
+      if (cloth === "pillow") {
+        event.stopPropagation();
+        onClothHitRef.current?.("pillow");
         return;
       }
       const id = pickPiece(event);
@@ -676,15 +779,20 @@ function SofaSceneComponent(
     setSceneReady(true);
 
     return () => {
+      lightRigRef.current = null;
       setSceneReady(false);
       window.cancelAnimationFrame(frame);
       observer.disconnect();
       controls.dispose();
       mapRef.current?.dispose();
+      pillowMapRef.current?.dispose();
       bumpRef.current?.dispose();
+      pillowBumpRef.current?.dispose();
       propWood.map?.dispose();
       propWood.dispose();
       cloth.dispose();
+      pillowMat.dispose();
+      legMat.dispose();
       wallMatRef.current?.dispose();
       rugMatRef.current?.dispose();
       rugEdgeMatRef.current?.dispose();
@@ -711,9 +819,12 @@ function SofaSceneComponent(
       renderer.domElement.removeEventListener("drop", drop);
       mount.removeEventListener("dragover", dragOver);
       mount.removeEventListener("drop", drop);
+      environment.texture.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       clothRef.current = null;
+      pillowRef.current = null;
+      legRef.current = null;
       cameraRef.current = null;
       controlsRef.current = null;
       rendererRef.current = null;
@@ -742,14 +853,16 @@ function SofaSceneComponent(
     if (!sceneReady) return;
     const scene = sceneRef.current;
     const cloth = clothRef.current;
+    const pillowMat = pillowRef.current;
     const wood = woodRef.current;
-    if (!scene || !cloth || !wood) return;
+    const leg = legRef.current;
+    if (!scene || !cloth || !pillowMat || !wood || !leg) return;
     const live = new Map(piecesRef.current.map((item) => [item.id, item.finish]));
     for (const [id, group] of Object.entries(groupsRef.current)) {
       if (id === "sofa") continue;
       if (live.get(id) === group.userData.finish) continue;
       scene.remove(group);
-      disposeObject(group, new Set([cloth, wood]));
+      disposeObject(group, new Set([cloth, pillowMat, wood, leg]));
       delete groupsRef.current[id];
     }
     for (const item of piecesRef.current) {
@@ -757,7 +870,7 @@ function SofaSceneComponent(
       const group = new THREE.Group();
       group.userData.pieceId = item.id;
       group.userData.finish = item.finish;
-      group.add(buildPlaced(item.kind, cloth, wood, item.finish));
+      group.add(buildPlaced(item.kind, cloth, pillowMat, wood, leg, item.finish));
       scene.add(group);
       groupsRef.current[item.id] = group;
     }
@@ -786,65 +899,101 @@ function SofaSceneComponent(
   }, [poses, selected, sceneReady, pieceKey]);
 
   useEffect(() => {
-    const material = clothRef.current;
-    if (!material) return;
-    const cloth = material;
+    const jobs = [
+      { material: clothRef.current, item: fabric, scale: bodyScale, gloss: bodySheen, slot: "body" as const },
+      { material: pillowRef.current, item: pillow, scale: pillowScale, gloss: pillowSheen, slot: "pillow" as const },
+    ];
     let cancelled = false;
-    const finish = finishFor(fabric.texture);
-    cloth.color.set("#ffffff");
-    cloth.roughness = finish.roughness;
-    cloth.metalness = finish.metalness;
 
-    async function applyMap() {
-      const canvas = (fabric.image ? await paintImage(fabric.image) : null) ?? paintCloth(fabric);
-      if (cancelled || !canvas) return;
-      const texture = new THREE.CanvasTexture(canvas);
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.wrapS = THREE.RepeatWrapping;
-      texture.wrapT = THREE.RepeatWrapping;
-      texture.anisotropy = 4;
-      mapRef.current?.dispose();
-      mapRef.current = texture;
-      cloth.map = texture;
-      cloth.needsUpdate = true;
-    }
-
-    void applyMap();
-    const bumpCanvas = document.createElement("canvas");
-    bumpCanvas.width = 128;
-    bumpCanvas.height = 128;
-    const bumpContext = bumpCanvas.getContext("2d");
-    if (bumpContext) {
-      bumpContext.fillStyle = "#808080";
-      bumpContext.fillRect(0, 0, 128, 128);
-      for (let index = 0; index < 520; index += 1) {
-        const shade = 70 + (index % 70);
-        bumpContext.fillStyle = `rgb(${shade},${shade},${shade})`;
-        bumpContext.fillRect((index * 19) % 128, (index * 11) % 128, index % 4 === 0 ? 3 : 1, 1);
+    for (const job of jobs) {
+      const cloth = job.material;
+      if (!cloth) continue;
+      const finish = finishFor(job.item.texture);
+      const gloss = Math.min(1, Math.max(0, job.gloss));
+      const repeat = Math.min(3, Math.max(0.45, job.scale));
+      cloth.color.set("#ffffff");
+      cloth.roughness = THREE.MathUtils.lerp(0.96, Math.min(finish.roughness, 0.26), gloss);
+      cloth.metalness = finish.metalness * gloss;
+      cloth.envMapIntensity = THREE.MathUtils.lerp(0.12, Math.max(finish.env, 0.72), gloss);
+      if (cloth instanceof THREE.MeshPhysicalMaterial) {
+        cloth.sheen = THREE.MathUtils.lerp(0.02, Math.max(finish.sheen, 0.82), gloss);
+        cloth.sheenRoughness = THREE.MathUtils.lerp(0.9, 0.22, gloss);
+        cloth.sheenColor.set(job.item.hex);
       }
-      const bump = new THREE.CanvasTexture(bumpCanvas);
-      bump.wrapS = THREE.RepeatWrapping;
-      bump.wrapT = THREE.RepeatWrapping;
-      bumpRef.current?.dispose();
-      bumpRef.current = bump;
-      cloth.bumpMap = bump;
-      cloth.bumpScale = fabric.texture === "Kadife" || fabric.texture === "Deri" ? 0.035 : 0.11;
+
+      void (async () => {
+        const canvas = (job.item.image ? await paintImage(job.item.image) : null) ?? paintCloth(job.item);
+        if (cancelled || !canvas) return;
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.wrapT = THREE.RepeatWrapping;
+        texture.repeat.set(repeat, repeat);
+        texture.anisotropy = 4;
+        const mapSlot = job.slot === "body" ? mapRef : pillowMapRef;
+        mapSlot.current?.dispose();
+        mapSlot.current = texture;
+        cloth.map = texture;
+        cloth.needsUpdate = true;
+      })();
+
+      const bumpCanvas = document.createElement("canvas");
+      bumpCanvas.width = 128;
+      bumpCanvas.height = 128;
+      const bumpContext = bumpCanvas.getContext("2d");
+      if (bumpContext) {
+        bumpContext.fillStyle = "#8a8a8a";
+        bumpContext.fillRect(0, 0, 128, 128);
+        bumpContext.strokeStyle = "#6e6e6e";
+        bumpContext.lineWidth = 1;
+        for (let line = 0; line < 128; line += job.item.texture === "Bukle" ? 10 : 4) {
+          bumpContext.beginPath();
+          bumpContext.moveTo(0, line);
+          bumpContext.lineTo(128, line + (line % 8));
+          bumpContext.stroke();
+          bumpContext.beginPath();
+          bumpContext.moveTo(line, 0);
+          bumpContext.lineTo(line + (line % 6), 128);
+          bumpContext.stroke();
+        }
+        const bump = new THREE.CanvasTexture(bumpCanvas);
+        bump.wrapS = THREE.RepeatWrapping;
+        bump.wrapT = THREE.RepeatWrapping;
+        bump.repeat.set(repeat, repeat);
+        const bumpSlot = job.slot === "body" ? bumpRef : pillowBumpRef;
+        bumpSlot.current?.dispose();
+        bumpSlot.current = bump;
+        cloth.bumpMap = bump;
+        cloth.bumpScale = job.item.texture === "Deri" ? 0.02 : job.item.texture === "Kadife" ? 0.045 : 0.09;
+      }
     }
+
     return () => {
       cancelled = true;
     };
-  }, [fabric, sceneReady]);
+  }, [fabric, pillow, bodyScale, bodySheen, pillowScale, pillowSheen, sceneReady]);
+
+  useEffect(() => {
+    const leg = legRef.current;
+    if (!leg) return;
+    const finish = legById(legId);
+    leg.color.set(finish.hex);
+    leg.metalness = finish.metalness;
+    leg.roughness = finish.roughness;
+  }, [legId, sceneReady]);
 
   useEffect(() => {
     if (!sceneReady) return;
     const root = sofaRootRef.current;
     const cloth = clothRef.current;
-    if (!root || !cloth) return;
+    const pillowMat = pillowRef.current;
+    const leg = legRef.current;
+    if (!root || !cloth || !pillowMat || !leg) return;
     const sofaRoot = root;
     const clothMaterial = cloth;
-
-    const wood = makeWoodMaterial();
-    const keep = new Set<THREE.Material>([clothMaterial, wood]);
+    const pillowMaterial = pillowMat;
+    const legMaterial = leg;
+    const keep = new Set<THREE.Material>([clothMaterial, pillowMaterial, legMaterial]);
     let cancelled = false;
 
     function clearRoot() {
@@ -860,7 +1009,8 @@ function SofaSceneComponent(
       clearRoot();
       try {
         if (model.kind === "builtin") {
-          sofaRoot.add(buildSofa(model.shape, clothMaterial, wood));
+          sofaRoot.add(buildSofa(model.shape, clothMaterial, pillowMaterial, legMaterial));
+          seatOnFloor(sofaRoot, sofaScaleRef.current);
           return;
         }
 
@@ -870,9 +1020,10 @@ function SofaSceneComponent(
           "",
         );
         if (cancelled) return;
-        dressImported(gltf.scene, clothMaterial);
+        dressImported(gltf.scene, clothMaterial, pillowMaterial, legMaterial);
         placeOnFloor(gltf.scene, 1.9);
         sofaRoot.add(gltf.scene);
+        seatOnFloor(sofaRoot, sofaScaleRef.current);
       } catch {
         if (!cancelled) {
           setError("Bu koltuk dosyası açılamadı. Tek parça bir .glb deneyin.");
@@ -886,10 +1037,16 @@ function SofaSceneComponent(
     return () => {
       cancelled = true;
       clearRoot();
-      wood.map?.dispose();
-      wood.dispose();
     };
   }, [model, sceneReady]);
+
+  useEffect(() => {
+    if (!sceneReady) return;
+    const root = sofaRootRef.current;
+    if (root && root.children.length > 0) seatOnFloor(root, sofaScale);
+    const spin = spinRef.current;
+    if (spin) spin.scale.setScalar(selected === "sofa" ? sofaScale : 1);
+  }, [sofaScale, sceneReady, selected, model]);
 
   function moveCamera(zoom: number, yaw: number) {
     const camera = cameraRef.current;
@@ -899,7 +1056,7 @@ function SofaSceneComponent(
     if (yaw !== 0) offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     if (zoom !== 1) offset.multiplyScalar(zoom);
     const distance = offset.length();
-    if (distance < 1.5 || distance > 8) return;
+    if (distance < 1.5 || distance > 10) return;
     camera.position.copy(controls.target).add(offset);
     controls.update();
   }

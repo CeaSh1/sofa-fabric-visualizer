@@ -80,9 +80,12 @@ function promptFor(fabric: FabricRequest) {
     `Replace only the sofa upholstery with realistic ${texture} fabric named "${name}".`,
     `The cloth color is ${color}${hex ? ` (${hex})` : ""}.`,
     note ? `Fabric character: ${note}` : "",
+    "Recolor only the sofa body: the seat, the back, and the arms.",
+    "Do not decide which objects are pillows. Throw pillows, scatter cushions, and decorative cushions are protected regions and must stay pixel-for-pixel identical.",
+    "Do not decide which objects are legs. Sofa legs, feet, wood, and metal are protected regions and must stay pixel-for-pixel identical.",
     "Keep the sofa shape, seams, stitches, tufts, piping, cushion edges, wrinkles, and folds exactly.",
     "Keep the existing shadows and the room lighting. Do not relight the room.",
-    "Do not change walls, floor, windows, plants, wooden legs, or the camera angle.",
+    "Do not change walls, floor, windows, plants, or the camera angle.",
   ]
     .filter(Boolean)
     .join(" ");

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   blankFabric,
   colorFamilies,
@@ -10,10 +10,12 @@ import {
   type Fabric,
   type FabricInput,
 } from "@/data/fabrics";
+import { colorSwatches, turkishColorName } from "@/lib/color-name";
 import { averageHex, readImageFile } from "@/lib/image-file";
 
 type FabricManagerProps = {
   fabrics: Fabric[];
+  account?: boolean;
   onSave: (fabric: FabricInput) => void;
   onDelete: (id: string) => void;
   onToggleHidden: (id: string) => void;
@@ -21,12 +23,25 @@ type FabricManagerProps = {
 
 export function FabricManager({
   fabrics,
+  account = false,
   onSave,
   onDelete,
   onToggleHidden,
 }: FabricManagerProps) {
   const [draft, setDraft] = useState<FabricInput>(blankFabric());
   const [message, setMessage] = useState<string | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const imageRef = useRef<HTMLInputElement>(null);
+
+  function openEditor(next: FabricInput) {
+    setDraft(next);
+    setMessage(null);
+    setEditorOpen(true);
+    window.setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 40);
+  }
 
   useEffect(() => {
     if (!draft.id) return;
@@ -36,12 +51,28 @@ export function FabricManager({
 
   function edit(item: Fabric) {
     const { rgb: _rgb, ...input } = item;
-    setDraft(input);
-    setMessage(null);
+    openEditor(input);
+  }
+
+  async function addTexture(file: File) {
+    try {
+      const image = await readImageFile(file, 480);
+      const hex = await averageHex(image);
+      setDraft((current) => ({ ...current, image, hex, colorName: turkishColorName(hex) }));
+      setMessage("Görsel eklendi. Kaydedince arşive ve sahneye geçer.");
+    } catch {
+      setMessage("Görsel açılamadı. Başka bir fotoğraf deneyin.");
+    }
   }
 
   function update<K extends keyof FabricInput>(key: K, value: FabricInput[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
+    setMessage(null);
+  }
+
+  function pickColor(hex: string) {
+    const next = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : "#c4a574";
+    setDraft((current) => ({ ...current, hex: next, colorName: turkishColorName(next) }));
     setMessage(null);
   }
 
@@ -75,7 +106,7 @@ export function FabricManager({
       trait: draft.trait.trim(),
     });
     setDraft({ ...draft, id, code, name });
-    setMessage("Kaydedildi. Bu tablette durur.");
+    setMessage(account ? "Kaydedildi. Hesabınızda durur." : "Kaydedildi. Bu tablette durur.");
   }
 
   return (
@@ -85,10 +116,7 @@ export function FabricManager({
           <h2 className="font-serif text-4xl">Kumaşlar</h2>
           <button
             type="button"
-            onClick={() => {
-              setDraft(blankFabric());
-              setMessage(null);
-            }}
+            onClick={() => openEditor(blankFabric())}
             className="min-h-12 rounded-full bg-[#241c16] px-5 text-lg font-semibold text-[#f7f2eb]"
           >
             Yeni kumaş
@@ -132,7 +160,9 @@ export function FabricManager({
         </div>
       </div>
 
+      {editorOpen ? (
       <form
+        ref={formRef}
         className="px-4 py-5 sm:px-6"
         onSubmit={(event) => {
           event.preventDefault();
@@ -219,12 +249,32 @@ export function FabricManager({
             </select>
           </Field>
           <Field label="Renk">
-            <input
-              type="color"
-              value={draft.hex}
-              onChange={(event) => update("hex", event.target.value)}
-              className="h-14 w-full rounded-2xl bg-white ring-1 ring-[#e4d9cc]"
-            />
+            <div className="rounded-3xl bg-white p-3 ring-1 ring-[#e4d9cc]">
+              <div className="flex items-center gap-3">
+                <span className="h-20 w-28 shrink-0 rounded-2xl ring-1 ring-black/10" style={{ background: draft.hex }} />
+                <input
+                  type="color"
+                  aria-label="Renk seçici"
+                  value={/^#[0-9a-fA-F]{6}$/.test(draft.hex) ? draft.hex : "#c4a574"}
+                  onChange={(event) => pickColor(event.target.value)}
+                  className="h-20 min-w-0 flex-1 cursor-pointer rounded-2xl bg-white"
+                />
+              </div>
+              <div className="mt-3 grid grid-cols-6 gap-2 sm:grid-cols-9">
+                {colorSwatches.map((swatch) => (
+                  <button
+                    key={swatch}
+                    type="button"
+                    aria-label={turkishColorName(swatch)}
+                    onClick={() => pickColor(swatch)}
+                    className={`h-10 rounded-xl ring-2 ${
+                      draft.hex.toLowerCase() === swatch ? "ring-[#241c16]" : "ring-transparent"
+                    }`}
+                    style={{ background: swatch }}
+                  />
+                ))}
+              </div>
+            </div>
           </Field>
           <Field label="Stok durumu">
             <select
@@ -238,22 +288,25 @@ export function FabricManager({
             </select>
           </Field>
           <Field label="Kumaş görseli">
+            <button
+              type="button"
+              onClick={() => imageRef.current?.click()}
+              className="min-h-14 rounded-full bg-[#241c16] px-5 text-lg font-semibold text-[#f7f2eb]"
+            >
+              Kumaş Görseli Ekle
+            </button>
             <input
+              ref={imageRef}
               type="file"
               accept="image/*"
+              aria-label="Kumaş görseli seç"
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = "";
                 if (!file) return;
-                void readImageFile(file, 480)
-                  .then(async (image) => {
-                    const hex = await averageHex(image);
-                    setDraft((current) => ({ ...current, image, hex }));
-                    setMessage("Görsel eklendi. Kaydedince arşive ve sahneye geçer.");
-                  })
-                  .catch(() => setMessage("Görsel açılamadı. Başka bir fotoğraf deneyin."));
+                void addTexture(file);
               }}
-              className="block w-full text-lg"
+              className="hidden"
             />
             {draft.image ? (
               <span className="mt-3 flex items-center gap-3">
@@ -329,6 +382,11 @@ export function FabricManager({
           ) : null}
         </div>
       </form>
+      ) : (
+        <p className="px-4 py-8 text-lg text-[#5c534c] sm:px-6">
+          Yeni kumaş için düğmeye basın. Form burada açılır.
+        </p>
+      )}
     </section>
   );
 }

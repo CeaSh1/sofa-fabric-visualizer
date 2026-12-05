@@ -41,6 +41,18 @@ export type CustomSofa = {
   count: number;
 };
 
+export function metersForSofaText(name: string): { meters: number; title: string } | null {
+  const text = name.toLocaleLowerCase("tr");
+  if (!text.trim()) return null;
+  if (/puf|ottoman/.test(text)) return { meters: 1.5, title: "Puf" };
+  if (/u\s*koltuk|u-koltuk|ushape/.test(text)) return { meters: 14, title: "U koltuk" };
+  if (/l\s*köşe|köşe|kose|sectional|modüler|moduler/.test(text)) return { meters: 14, title: "L köşe" };
+  if (/berjer|tekli|armchair|minimal/.test(text)) return { meters: 3.5, title: "Berjer" };
+  if (/ikili|2\s*'?\s*li|loveseat/.test(text)) return { meters: 5.5, title: "İkili" };
+  if (/üçlü|uclu|3\s*'?\s*lü|chester/.test(text)) return { meters: 8, title: "Üçlü" };
+  return null;
+}
+
 export function metersAt140ForSize(widthCm: number, depthCm: number) {
   const width = Math.max(0, widthCm);
   const depth = Math.max(0, depthCm);
@@ -66,7 +78,9 @@ export function calculateMeters(
   }
   for (const sofa of customs) {
     const count = Math.max(0, sofa.count || 0);
-    cut += count * metersAt140ForSize(sofa.widthCm, sofa.depthCm) * widthFactor;
+    const named = metersForSofaText(sofa.name);
+    const base = named ? named.meters : metersAt140ForSize(sofa.widthCm, sofa.depthCm);
+    cut += count * base * widthFactor;
     pieces += count;
   }
   const repeat = Math.max(0, repeatCm);

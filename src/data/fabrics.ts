@@ -90,6 +90,25 @@ const traitByTexture: Record<Texture, string> = {
   Tüvit: "Dayanıklı",
 };
 
+const martindaleByTexture: Record<Texture, number> = {
+  Deri: 100000,
+  Şönil: 50000,
+  Kadife: 40000,
+  Tüvit: 30000,
+  Bukle: 25000,
+  Pamuk: 20000,
+  Keten: 15000,
+};
+
+export function martindaleFor(texture: string) {
+  if (texture in martindaleByTexture) return martindaleByTexture[texture as Texture];
+  return 20000;
+}
+
+export function formatMartindale(value: number) {
+  return `${new Intl.NumberFormat("tr-TR").format(value)} Martindale`;
+}
+
 export function fabricTrait(item: { trait?: string; texture?: string }) {
   const written = item.trait?.trim();
   if (written) return written;

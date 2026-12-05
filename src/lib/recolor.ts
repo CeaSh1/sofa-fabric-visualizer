@@ -48,6 +48,8 @@ export function recolorImage(
   source: HTMLCanvasElement,
   mask: HTMLCanvasElement,
   fabric: Fabric,
+  gloss = 0.4,
+  scale = 1,
 ) {
   const width = source.width;
   const height = source.height;
@@ -78,9 +80,9 @@ export function recolorImage(
     const blue = pixels[index + 2];
     const lum = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
     const shade = Math.pow(Math.min(1, Math.max(0, (lum - 0.04) / 0.92)), shadowPower);
-    const x = pixel % width;
-    const y = (pixel / width) | 0;
-    const shift = textureShift(fabric.texture, x, y, lum);
+    const x = Math.round((pixel % width) * scale);
+    const y = Math.round(((pixel / width) | 0) * scale);
+    const shift = textureShift(fabric.texture, x, y, lum) + (gloss - 0.4) * 48;
 
     let nextRed = fr * shade + shift;
     let nextGreen = fg * shade + shift * 0.96;
@@ -103,5 +105,42 @@ export function recolorImage(
   }
 
   outputContext.putImageData(sourceData, 0, 0);
+  return output;
+}
+
+export function excludeMasks(source: HTMLCanvasElement, blockers: HTMLCanvasElement[]) {
+  const copy = document.createElement("canvas");
+  copy.width = source.width;
+  copy.height = source.height;
+  const context = copy.getContext("2d");
+  if (!context) return copy;
+  context.drawImage(source, 0, 0);
+  context.globalCompositeOperation = "destination-out";
+  for (const blocker of blockers) {
+    if (blocker.width > 0 && blocker.height > 0) context.drawImage(blocker, 0, 0, copy.width, copy.height);
+  }
+  return copy;
+}
+
+export function pasteWithin(
+  source: HTMLCanvasElement,
+  overlay: HTMLCanvasElement,
+  mask: HTMLCanvasElement,
+) {
+  const output = document.createElement("canvas");
+  output.width = source.width;
+  output.height = source.height;
+  const context = output.getContext("2d");
+  if (!context) return output;
+  context.drawImage(source, 0, 0);
+  const layer = document.createElement("canvas");
+  layer.width = output.width;
+  layer.height = output.height;
+  const layerContext = layer.getContext("2d");
+  if (!layerContext) return output;
+  layerContext.drawImage(overlay, 0, 0, layer.width, layer.height);
+  layerContext.globalCompositeOperation = "destination-in";
+  layerContext.drawImage(mask, 0, 0, layer.width, layer.height);
+  context.drawImage(layer, 0, 0);
   return output;
 }

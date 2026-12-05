@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { buildExtraSofa, type ExtraSofa } from "@/lib/build-sofas";
+import { builtinSofas } from "@/lib/sofa-library";
 import { makeLeafMaterial } from "@/lib/surface-textures";
 
 export type PiecePose = { x: number; z: number; yaw: number };
@@ -33,14 +34,9 @@ export type PlacedItem = {
   finish: StandFinish;
 };
 
-export const sofaChoices: { name: string; style: ExtraSofa }[] = [
-  { name: "Modern Üçlü", style: "modern" },
-  { name: "Chesterfield", style: "chesterfield" },
-  { name: "Köşe Takımı", style: "sectional" },
-  { name: "Berjer", style: "armchair" },
-  { name: "Tekli Koltuk", style: "single" },
-  { name: "Puf", style: "ottoman" },
-];
+export const sofaChoices: { name: string; style: ExtraSofa; category: string }[] = builtinSofas.map(
+  (item) => ({ name: item.name, style: item.shape, category: item.category }),
+);
 
 export const tableChoices: { name: string; style: TableStyle }[] = [
   { name: "Orta Sehpa", style: "coffee" },
@@ -448,13 +444,15 @@ function buildPlant() {
 export function buildPlaced(
   kind: PlacedKind,
   cloth: THREE.Material,
+  pillow: THREE.Material,
   wood: THREE.Material,
+  leg: THREE.Material,
   finish: StandFinish,
 ) {
   if (kind.group === "sofa") {
     const sofa = new THREE.Group();
     sofa.add(contactShadow(kind.style === "ottoman" || kind.style === "single" ? 0.55 : 1.15));
-    sofa.add(buildExtraSofa(kind.style, cloth, wood));
+    sofa.add(buildExtraSofa(kind.style, cloth, pillow, leg));
     return sofa;
   }
   if (kind.group === "table") return buildTable(kind.style, wood);

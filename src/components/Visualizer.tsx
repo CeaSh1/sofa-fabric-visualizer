@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { swatchStyle, type Fabric } from "@/data/fabrics";
 import { apiUrl, nativeNeedsApiBase } from "@/lib/api-url";
 import { FabricSummary } from "@/components/FabricSummary";
-import { recolorImage } from "@/lib/recolor";
+import { type ClothPart, type LegFinish } from "@/lib/cloth-parts";
+import { excludeMasks, pasteWithin, recolorImage } from "@/lib/recolor";
 import {
   canvasFromImage,
   createSampleRoom,
@@ -15,10 +16,18 @@ type Fit = { x: number; y: number; w: number; h: number; scale: number };
 
 type VisualizerProps = {
   fabric: Fabric;
+  pillow: Fabric;
+  legId: LegFinish;
+  part: ClothPart;
+  bodyScale: number;
+  bodySheen: number;
+  pillowScale: number;
+  pillowSheen: number;
   fabrics?: Fabric[];
   onSelectFabric?: (id: string) => void;
   onMoveToScene?: (photo: Blob) => void;
   movingToScene?: boolean;
+  openedPhoto?: { id: string; name: string; image: string } | null;
 };
 
 function drawContain(canvas: HTMLCanvasElement, source: HTMLCanvasElement): Fit | null {
@@ -51,10 +60,17 @@ function drawContain(canvas: HTMLCanvasElement, source: HTMLCanvasElement): Fit 
 
 export function Visualizer({
   fabric,
+  pillow,
+  part,
+  bodyScale,
+  bodySheen,
+  pillowScale,
+  pillowSheen,
   fabrics = [],
   onSelectFabric,
   onMoveToScene,
   movingToScene = false,
+  openedPhoto = null,
 }: VisualizerProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const beforeViewRef = useRef<HTMLCanvasElement>(null);
@@ -63,7 +79,10 @@ export function Visualizer({
   const fileRef = useRef<HTMLInputElement>(null);
   const sourceRef = useRef<HTMLCanvasElement | null>(null);
   const maskRef = useRef<HTMLCanvasElement | null>(null);
+  const pillowMaskRef = useRef<HTMLCanvasElement | null>(null);
+  const legMaskRef = useRef<HTMLCanvasElement | null>(null);
   const coloredRef = useRef<HTMLCanvasElement | null>(null);
+  const aiRef = useRef<HTMLCanvasElement | null>(null);
   const fitRef = useRef<Fit | null>(null);
   const paintingRef = useRef(false);
   const comparingRef = useRef(false);
@@ -98,11 +117,18 @@ export function Visualizer({
 
   const applyRecolor = useCallback(() => {
     const source = sourceRef.current;
-    const mask = maskRef.current;
-    if (!source || !mask) return;
-    coloredRef.current = recolorImage(source, mask, fabric);
+    const body = maskRef.current;
+    const pillows = pillowMaskRef.current;
+    const legs = legMaskRef.current;
+    if (!source || !body || !pillows || !legs) return;
+    const safeBody = excludeMasks(body, [pillows, legs]);
+    const safePillow = excludeMasks(pillows, [legs]);
+    const dressed = aiRef.current
+      ? pasteWithin(source, aiRef.current, safeBody)
+      : recolorImage(source, safeBody, fabric, bodySheen, bodyScale);
+    coloredRef.current = recolorImage(dressed, safePillow, pillow, pillowSheen, pillowScale);
     paintViews();
-  }, [fabric, paintViews]);
+  }, [fabric, pillow, bodyScale, bodySheen, pillowScale, pillowSheen, paintViews]);
 
   const scheduleRecolor = useCallback(() => {
     window.cancelAnimationFrame(frameRef.current);
@@ -115,20 +141,22 @@ export function Visualizer({
     if (sampleLoaded.current) return;
     sampleLoaded.current = true;
     const sample = createSampleRoom();
+    aiRef.current = null;
     sourceRef.current = sample.image;
     maskRef.current = sample.mask;
+    pillowMaskRef.current = emptyMask(sample.image.width, sample.image.height);
+    legMaskRef.current = emptyMask(sample.image.width, sample.image.height);
     coloredRef.current = recolorImage(sample.image, sample.mask, fabric);
     paintViews();
   }, [fabric, paintViews]);
 
   useEffect(() => {
     if (!sampleLoaded.current) return;
-    if (realisticFabricId.current === fabric.id) {
-      paintViews();
-    } else {
+    if (realisticFabricId.current && realisticFabricId.current !== fabric.id) {
+      aiRef.current = null;
       realisticFabricId.current = null;
-      applyRecolor();
     }
+    applyRecolor();
     const stage = stageRef.current;
     if (!stage) return;
     const observer = new ResizeObserver(() => {
@@ -140,8 +168,11 @@ export function Visualizer({
 
   function loadSample() {
     const sample = createSampleRoom();
+    aiRef.current = null;
     sourceRef.current = sample.image;
     maskRef.current = sample.mask;
+    pillowMaskRef.current = emptyMask(sample.image.width, sample.image.height);
+    legMaskRef.current = emptyMask(sample.image.width, sample.image.height);
     setUsingSample(true);
     setPhotoName("Örnek koltuk");
     setMaskEmpty(false);
@@ -152,6 +183,37 @@ export function Visualizer({
     setNotice(null);
     setRevision((value) => value + 1);
   }
+
+  useEffect(() => {
+    if (!openedPhoto?.image) return;
+    let alive = true;
+    const element = new Image();
+    element.onload = () => {
+      if (!alive) return;
+      const source = canvasFromImage(element);
+      aiRef.current = null;
+      sourceRef.current = source;
+      maskRef.current = emptyMask(source.width, source.height);
+      pillowMaskRef.current = emptyMask(source.width, source.height);
+      legMaskRef.current = emptyMask(source.width, source.height);
+      setUsingSample(false);
+      setPhotoName(openedPhoto.name);
+      realisticFabricId.current = null;
+      setMaskEmpty(true);
+      setMode("brush");
+      setTool("paint");
+      setError(null);
+      setNotice(null);
+      setRevision((value) => value + 1);
+    };
+    element.onerror = () => {
+      if (alive) setError("Kayıtlı koltuk görseli açılamadı.");
+    };
+    element.src = openedPhoto.image;
+    return () => {
+      alive = false;
+    };
+  }, [openedPhoto?.id, openedPhoto?.image, openedPhoto?.name]);
 
   async function loadPhoto(file: File) {
     if (!file.type.startsWith("image/")) {
@@ -175,8 +237,11 @@ export function Visualizer({
       });
 
       const source = canvasFromImage(image);
+      aiRef.current = null;
       sourceRef.current = source;
       maskRef.current = emptyMask(source.width, source.height);
+      pillowMaskRef.current = emptyMask(source.width, source.height);
+      legMaskRef.current = emptyMask(source.width, source.height);
       setUsingSample(false);
       setPhotoName(file.name);
       realisticFabricId.current = null;
@@ -216,6 +281,10 @@ export function Visualizer({
       setError("Önce bir koltuk fotoğrafı yükleyin.");
       return;
     }
+    if (!maskHasPaint(maskRef.current)) {
+      setError("Önce gövdeyi fırçayla işaretleyin. Kırlent ve ayak kendiliğinden bulunmaz.");
+      return;
+    }
     setDressing(true);
     setError(null);
     setNotice("Kumaş giydiriliyor. Bu işlem yarım dakika sürebilir, ekranı kapatmayın.");
@@ -253,12 +322,12 @@ export function Visualizer({
         );
       }
       const image = await loadResultImage(payload.imageUrl);
-      coloredRef.current = canvasFromImage(image, 1600);
+      aiRef.current = canvasFromImage(image, 1600);
       realisticFabricId.current = fabric.id;
       setMode("compare");
       setSplit(54);
       setRevision((value) => value + 1);
-      setNotice("Giydirme hazır. Solda eski hali, sağda yeni kumaş var.");
+      setNotice("Giydirme yalnız işaretlenen gövdeye uygulandı. Kırlent ve ayak fotoğraftaki haliyle kaldı.");
       requestAnimationFrame(() => paintViews());
     } catch (caught) {
       setNotice(null);
@@ -272,21 +341,16 @@ export function Visualizer({
     }
   }
 
-  function stamp(x: number, y: number) {
-    realisticFabricId.current = null;
-    const mask = maskRef.current;
-    const fit = fitRef.current;
+  function paintSpot(
+    mask: HTMLCanvasElement | null,
+    points: { x: number; y: number }[],
+    radius: number,
+    erase: boolean,
+  ) {
     const context = mask?.getContext("2d");
-    if (!mask || !context || !fit) return;
-
-    const radius = Math.max(brushSize / fit.scale, 2);
-    const previous = lastPointRef.current;
-    const points = previous ? pointsBetween(previous, { x, y }, radius * 0.35) : [{ x, y }];
-
+    if (!mask || !context) return;
     context.save();
-    context.globalCompositeOperation =
-      tool === "erase" ? "destination-out" : "source-over";
-
+    context.globalCompositeOperation = erase ? "destination-out" : "source-over";
     for (const point of points) {
       const gradient = context.createRadialGradient(
         point.x,
@@ -304,25 +368,50 @@ export function Visualizer({
       context.arc(point.x, point.y, radius, 0, Math.PI * 2);
       context.fill();
     }
-
     context.restore();
+  }
+
+  function stamp(x: number, y: number) {
+    aiRef.current = null;
+    realisticFabricId.current = null;
+    const fit = fitRef.current;
+    const target =
+      part === "pillow" ? pillowMaskRef.current : part === "leg" ? legMaskRef.current : maskRef.current;
+    if (!target || !fit) return;
+
+    const radius = Math.max(brushSize / fit.scale, 2);
+    const previous = lastPointRef.current;
+    const points = previous ? pointsBetween(previous, { x, y }, radius * 0.35) : [{ x, y }];
+    const erase = tool === "erase";
+    paintSpot(target, points, radius, erase);
+    if (!erase) {
+      const others = [maskRef.current, pillowMaskRef.current, legMaskRef.current].filter(
+        (item) => item && item !== target,
+      );
+      for (const other of others) paintSpot(other, points, radius, true);
+    }
     lastPointRef.current = { x, y };
+    setMaskEmpty(false);
   }
 
   function fillMask(filled: boolean) {
-    const source = sourceRef.current;
-    const mask = maskRef.current;
+    const mask =
+      part === "pillow" ? pillowMaskRef.current : part === "leg" ? legMaskRef.current : maskRef.current;
     const context = mask?.getContext("2d");
-    if (!source || !mask || !context) return;
-    context.globalCompositeOperation = "source-over";
+    if (!mask || !context) return;
     if (filled) {
-      context.fillStyle = "#ffffff";
-      context.fillRect(0, 0, mask.width, mask.height);
-      setMaskEmpty(false);
-    } else {
-      context.clearRect(0, 0, mask.width, mask.height);
-      setMaskEmpty(true);
+      setNotice(
+        part === "pillow"
+          ? "Kırlent bölgesini fırçayla işaretleyin. Tüm fotoğraf kırlent sayılmaz."
+          : part === "leg"
+            ? "Ayak bölgesini fırçayla işaretleyin. İşaretlenen yer korunur."
+            : "Gövdeyi fırçayla işaretleyin. Kırlent ve ayak kendiliğinden boyanmaz.",
+      );
+      return;
     }
+    context.globalCompositeOperation = "source-over";
+    context.clearRect(0, 0, mask.width, mask.height);
+    setMaskEmpty(part === "body");
     setRevision((value) => value + 1);
   }
 
@@ -594,7 +683,7 @@ export function Visualizer({
 
           {mode === "compare" ? (
             <label className="flex w-full min-w-0 items-center gap-4 text-lg text-[#3f3832] sm:w-auto sm:min-w-[240px] sm:flex-1">
-              <span className="shrink-0">Çizgiyi kaydırın</span>
+              <span className="shrink-0">Önce / sonra</span>
               <input
                 type="range"
                 min={8}
@@ -648,13 +737,13 @@ export function Visualizer({
               >
                 Temizle
               </button>
-              <button
-                type="button"
-                onClick={() => fillMask(true)}
-                className="min-h-12 rounded-full px-5 text-lg text-[#3f3832] hover:bg-white"
-              >
-                Tümünü boya
-              </button>
+              <p className="max-w-xl text-base text-[#5c534c]">
+                {part === "pillow"
+                  ? "Kırlent seçili. Fırça yalnız işaretlediğiniz kırlent bölgesini boyar."
+                  : part === "leg"
+                    ? "Ayak seçili. Fırçayla işaretlenen bölge korunur ve hiç boyanmaz."
+                    : "Gövde seçili. Fırça yalnız gövdeyi boyar. Kırlent ve ayak kendiliğinden bulunmaz."}
+              </p>
             </>
           )}
         </div>
@@ -668,7 +757,7 @@ export function Visualizer({
                   key={item.id}
                   type="button"
                   draggable
-                  aria-pressed={item.id === fabric.id}
+                  aria-pressed={part === "body" ? item.id === fabric.id : part === "pillow" && item.id === pillow.id}
                   onClick={() => onSelectFabric?.(item.id)}
                   onDragStart={(event) => {
                     event.dataTransfer.setData("text/fabric-id", item.id);
@@ -676,7 +765,9 @@ export function Visualizer({
                     event.dataTransfer.effectAllowed = "copy";
                   }}
                   className={`flex min-h-16 w-[calc(50%-0.3rem)] min-w-[140px] max-w-[200px] touch-pan-y items-center gap-2 rounded-2xl bg-white p-2 text-left ring-1 sm:w-44 ${
-                    item.id === fabric.id ? "ring-4 ring-[#8a5a3b]" : "ring-[#e4d9cc]"
+                    (part === "body" ? item.id === fabric.id : part === "pillow" && item.id === pillow.id)
+                      ? "ring-4 ring-[#8a5a3b]"
+                      : "ring-[#e4d9cc]"
                   }`}
                 >
                   <span className="h-12 w-12 shrink-0 rounded-xl" style={swatchStyle(item)} />
@@ -695,6 +786,17 @@ export function Visualizer({
       </div>
     </section>
   );
+}
+
+function maskHasPaint(mask: HTMLCanvasElement | null) {
+  if (!mask) return false;
+  const context = mask.getContext("2d", { willReadFrequently: true });
+  if (!context) return false;
+  const data = context.getImageData(0, 0, mask.width, mask.height).data;
+  for (let index = 3; index < data.length; index += 64) {
+    if (data[index] > 12) return true;
+  }
+  return false;
 }
 
 function exportJpeg(source: HTMLCanvasElement) {

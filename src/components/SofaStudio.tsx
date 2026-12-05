@@ -2,7 +2,12 @@
 
 import dynamic from "next/dynamic";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { swatchStyle, type Fabric } from "@/data/fabrics";
+import { swatchStyle, type Fabric, type FabricInput } from "@/data/fabrics";
+import { colorSwatches, turkishColorName } from "@/lib/color-name";
+import { FabricFacts } from "@/components/FabricFacts";
+import { OrderTools } from "@/components/OrderTools";
+import { RoomTryOn, type RoomTryHandle } from "@/components/RoomTryOn";
+import { lightPresets, type LightPreset } from "@/lib/light-presets";
 import type { StudioSnapshot } from "@/lib/customer-scenes";
 import { apiUrl, nativeNeedsApiBase } from "@/lib/api-url";
 import { downloadDataUrl } from "@/lib/image-file";
@@ -34,12 +39,25 @@ import {
   type RoomColor,
 } from "@/lib/room-colors";
 import {
+  contrastPillows,
+  legById,
+  legFinishes,
+  pillowFabric,
+  type ClothPart,
+  type LegFinish,
+} from "@/lib/cloth-parts";
+import type { CatalogSofa } from "@/lib/catalog";
+import { readImageFile } from "@/lib/image-file";
+import type { UserSofaPhoto } from "@/lib/user-library";
+import {
   builtinSofas,
   deleteSavedSofa,
   listSavedSofas,
   loadSavedSofa,
   prepareSofaUpload,
   saveSofaFile,
+  sofaCategories,
+  type SofaCategory,
 } from "@/lib/sofa-library";
 
 const SofaScene = dynamic(() => import("@/components/SofaScene"), {
@@ -55,6 +73,18 @@ type SofaStudioProps = {
   fabric: Fabric;
   fabrics: Fabric[];
   onSelect: (id: string) => void;
+  favorites: string[];
+  onToggleFavorite: (id: string) => void;
+  onAddSwatch: (input: FabricInput) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  catalogSofas?: CatalogSofa[];
+  photoSofas?: UserSofaPhoto[];
+  signedIn?: boolean;
+  onSavePhotoSofa?: (sofa: UserSofaPhoto) => Promise<string>;
+  onDeletePhotoSofa?: (id: string) => Promise<void>;
 };
 
 export type StudioHandle = {
@@ -66,10 +96,27 @@ export type StudioHandle = {
 type DragMode = "pending" | "drag" | "scroll";
 
 export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function SofaStudio(
-  { fabric, fabrics, onSelect },
+  {
+    fabric,
+    fabrics,
+    onSelect,
+    favorites,
+    onToggleFavorite,
+    onAddSwatch,
+    canUndo,
+    canRedo,
+    onUndo,
+    onRedo,
+    catalogSofas = [],
+    photoSofas = [],
+    signedIn = false,
+    onSavePhotoSofa,
+    onDeletePhotoSofa,
+  },
   ref,
 ) {
-  const [mode, setMode] = useState<"model" | "photo">("model");
+  const [mode, setMode] = useState<"model" | "photo" | "room">("model");
+  const [lightPreset, setLightPreset] = useState<LightPreset>("day");
   const [wallColor, setWallColor] = useState(defaultRoom.wall);
   const [rugColor, setRugColor] = useState(defaultRoom.rug);
   const [curtainColor, setCurtainColor] = useState(defaultRoom.curtain);
@@ -81,6 +128,15 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
   const [standOpen, setStandOpen] = useState(false);
   const pieceSeq = useRef(1);
   const [stageFull, setStageFull] = useState(false);
+  const [part, setPart] = useState<ClothPart>("body");
+  const [pillowMode, setPillowMode] = useState<"auto" | "custom">("auto");
+  const [pillowCustom, setPillowCustom] = useState<Fabric | null>(null);
+  const [leg, setLeg] = useState<LegFinish>("walnut");
+  const [bodyScale, setBodyScale] = useState(1);
+  const [bodySheen, setBodySheen] = useState(0.4);
+  const [pillowScale, setPillowScale] = useState(1);
+  const [pillowSheen, setPillowSheen] = useState(0.45);
+  const [sofaSize, setSofaSize] = useState(1);
 
   useEffect(() => {
     if (!stageFull) return;
@@ -92,6 +148,8 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
   }, [stageFull]);
   const stageRef = useRef<HTMLDivElement>(null);
   const [activeSofaId, setActiveSofaId] = useState("builtin-modern");
+  const [sofaGroup, setSofaGroup] = useState<SofaCategory>("all");
+  const [sofaQuery, setSofaQuery] = useState("");
   const [sceneModel, setSceneModel] = useState<SofaModel>({
     key: "builtin-modern",
     kind: "builtin",
@@ -101,6 +159,9 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
   const [panelOpen, setPanelOpen] = useState(false);
   const [sofaName, setSofaName] = useState("");
   const [pickedFiles, setPickedFiles] = useState<File[]>([]);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [openedPhotoId, setOpenedPhotoId] = useState("");
+  const photoFileRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [liftText, setLiftText] = useState<string | null>(null);
   const [lifting, setLifting] = useState(false);
@@ -111,6 +172,44 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
     null,
   );
   const sceneRef = useRef<SofaSceneHandle>(null);
+  const roomRef = useRef<RoomTryHandle>(null);
+  const [pillowPanel, setPillowPanel] = useState(false);
+  const pillowPanelRef = useRef<HTMLDivElement>(null);
+  const suggestions = contrastPillows(fabric.hex, fabric.texture);
+  const pillow =
+    pillowMode === "custom" && pillowCustom
+      ? pillowCustom
+      : pillowFabric(suggestions[0].hex, suggestions[0].name, fabric.texture);
+  const activeScale = part === "pillow" ? pillowScale : bodyScale;
+  const activeSheen = part === "pillow" ? pillowSheen : bodySheen;
+
+  function chooseFabric(id: string) {
+    if (part === "leg") return;
+    if (part === "pillow") {
+      const next = fabrics.find((item) => item.id === id);
+      if (!next) return;
+      setPillowMode("custom");
+      setPillowCustom(next);
+      return;
+    }
+    onSelect(id);
+  }
+
+  function openPillowPanel() {
+    setPart("pillow");
+    setPillowPanel(true);
+    window.setTimeout(() => {
+      pillowPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }, 40);
+  }
+
+  function chooseSuggestion(hex: string, name: string) {
+    setPart("pillow");
+    setPillowPanel(true);
+    setPillowMode("custom");
+    setPillowCustom(pillowFabric(hex, name, fabric.texture));
+  }
+
   const liveScene = useRef<StudioSnapshot>({
     sofaId: "builtin-modern",
     wall: defaultRoom.wall,
@@ -128,6 +227,15 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
     sofaPose,
     placed,
     selected,
+    pillowId: pillow.id,
+    pillowHex: pillow.hex,
+    pillowName: pillow.name,
+    leg,
+    bodyScale,
+    bodySheen,
+    pillowScale,
+    pillowSheen,
+    sofaSize,
   };
 
   useImperativeHandle(ref, () => ({
@@ -140,6 +248,17 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
       setPlaced(scene.placed);
       setSelected(scene.placed.some((item) => item.id === scene.selected) ? scene.selected : "sofa");
       setActiveSofaId(scene.sofaId || "builtin-modern");
+      if (scene.leg) setLeg(legById(scene.leg).id);
+      if (typeof scene.bodyScale === "number") setBodyScale(scene.bodyScale);
+      if (typeof scene.bodySheen === "number") setBodySheen(scene.bodySheen);
+      if (typeof scene.pillowScale === "number") setPillowScale(scene.pillowScale);
+      if (typeof scene.pillowSheen === "number") setPillowSheen(scene.pillowSheen);
+      setSofaSize(clampSofaSize(scene.sofaSize));
+      if (scene.pillowHex) {
+        const saved = fabrics.find((item) => item.id === scene.pillowId);
+        setPillowMode("custom");
+        setPillowCustom(saved ?? pillowFabric(scene.pillowHex, scene.pillowName || "Kırlent", fabric.texture));
+      }
       setMode("model");
       setCatalog(null);
       pieceSeq.current = Math.max(
@@ -306,8 +425,13 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
 
   useEffect(() => {
     const builtin = builtinSofas.find((item) => item.id === activeSofaId);
+    const catalog = catalogSofas.find((item) => item.id === activeSofaId);
     if (builtin) {
       setSceneModel({ key: builtin.id, kind: "builtin", shape: builtin.shape });
+      return;
+    }
+    if (catalog) {
+      setSceneModel({ key: catalog.id, kind: "builtin", shape: catalog.shape });
       return;
     }
 
@@ -328,7 +452,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
     return () => {
       cancelled = true;
     };
-  }, [activeSofaId]);
+  }, [activeSofaId, catalogSofas]);
 
   useEffect(() => {
     function move(event: PointerEvent) {
@@ -403,6 +527,43 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
     } finally {
       setSaving(false);
     }
+  }
+
+  async function savePhotoSofa() {
+    const name = sofaName.trim();
+    if (!name) {
+      setNotice("Koltuk adı gerekli.");
+      return;
+    }
+    if (!photoFile) {
+      setNotice("Bir koltuk fotoğrafı seçin.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const image = await readImageFile(photoFile, 960);
+      const sofa = { id: crypto.randomUUID(), name, image };
+      const message = (await onSavePhotoSofa?.(sofa)) || "Koltuk görseli kaydedildi.";
+      setOpenedPhotoId(sofa.id);
+      setActiveSofaId(sofa.id);
+      setMode("photo");
+      setSofaName("");
+      setPhotoFile(null);
+      setNotice(message);
+      setPanelOpen(false);
+    } catch {
+      setNotice("Fotoğraf açılamadı. Başka bir JPG veya PNG deneyin.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removePhoto(id: string) {
+    const approved = window.confirm("Bu koltuk görseli silinsin mi?");
+    if (!approved) return;
+    await onDeletePhotoSofa?.(id);
+    if (openedPhotoId === id) setOpenedPhotoId("");
+    if (activeSofaId === id) setActiveSofaId("builtin-modern");
   }
 
   async function removeSofa(id: string) {
@@ -511,6 +672,16 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
           </button>
           <button
             type="button"
+            aria-pressed={mode === "room"}
+            onClick={() => setMode("room")}
+            className={`min-h-10 rounded-full px-4 text-sm font-medium tracking-wide ${
+              mode === "room" ? "bg-[#241c16] text-[#f7f2eb]" : "text-[#3f3832]"
+            }`}
+          >
+            Odam
+          </button>
+          <button
+            type="button"
             aria-pressed={mode === "photo"}
             onClick={() => setMode("photo")}
             className={`min-h-10 rounded-full px-4 text-sm font-medium tracking-wide ${
@@ -520,6 +691,149 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
             Fotoğraf
           </button>
         </div>
+        {mode === "model" ? (
+          <div className="flex items-center gap-2">
+            <label className="flex min-h-9 items-center gap-2 rounded-full bg-white px-3 text-sm tracking-wide ring-1 ring-[#e4d9cc]">
+              Boyut
+              <input
+                type="range"
+                min={70}
+                max={140}
+                step={1}
+                value={Math.round(sofaSize * 100)}
+                aria-label="Koltuk boyutu"
+                onChange={(event) => setSofaSize(clampSofaSize(Number(event.target.value) / 100))}
+                className="h-3 w-28 accent-[#8a5a3b]"
+              />
+              <span className="w-11 tabular-nums text-[#3f3832]">{Math.round(sofaSize * 100)}%</span>
+            </label>
+            <button
+              type="button"
+              aria-label="Koltuk boyutunu sıfırla"
+              onClick={() => setSofaSize(1)}
+              className="min-h-9 rounded-full bg-white px-3 text-sm font-medium tracking-wide ring-1 ring-[#e4d9cc]"
+            >
+              Sıfırla
+            </button>
+          </div>
+        ) : null}
+      </div>
+      <ClothBar
+        part={part}
+        onPart={(next) => {
+          setPart(next);
+          if (next === "pillow") openPillowPanel();
+          else setPillowPanel(false);
+        }}
+        suggestions={suggestions}
+        pillowHex={pillow.hex}
+        onSuggestion={chooseSuggestion}
+        leg={leg}
+        onLeg={setLeg}
+        scale={activeScale}
+        sheen={activeSheen}
+        onScale={(value) => (part === "pillow" ? setPillowScale(value) : setBodyScale(value))}
+        onSheen={(value) => (part === "pillow" ? setPillowSheen(value) : setBodySheen(value))}
+      />
+      {pillowPanel && part === "pillow" ? (
+        <div ref={pillowPanelRef} className="mx-3 mt-2 rounded-3xl bg-white px-4 py-3 ring-1 ring-[#e4d9cc] sm:mx-6">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-serif text-lg tracking-wide">Yastık rengi</h2>
+            <button
+              type="button"
+              onClick={() => setPillowPanel(false)}
+              className="min-h-9 rounded-full px-3 text-sm ring-1 ring-[#e4d9cc]"
+            >
+              Kapat
+            </button>
+          </div>
+          <p className="mt-1 text-sm text-[#5c534c]">
+            {fabric.colorName} {fabric.texture} gövdeye göre en uyumlu üç renk. Yalnız kırlentlere uygulanır.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {suggestions.map((item) => (
+              <button
+                key={item.hex}
+                type="button"
+                aria-pressed={pillow.hex.toLowerCase() === item.hex.toLowerCase()}
+                onClick={() => chooseSuggestion(item.hex, item.name)}
+                className={`flex min-h-11 items-center gap-2 rounded-full bg-[#fbf8f4] py-1 pr-3 pl-1 text-left ring-1 ${
+                  pillow.hex.toLowerCase() === item.hex.toLowerCase() ? "ring-[#241c16]" : "ring-[#e4d9cc]"
+                }`}
+              >
+                <span className="h-8 w-8 shrink-0 rounded-full" style={{ background: item.hex }} />
+                <span>
+                  <span className="block text-sm font-medium">{item.name}</span>
+                  <span className="block text-[0.68rem] tracking-wide text-[#8a5a3b]">{item.tone}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-4 text-[0.68rem] font-medium tracking-[0.14em] text-[#8a5a3b] uppercase">Tüm renkler</p>
+          <div className="mt-2 flex items-center gap-3">
+            <input
+              type="color"
+              aria-label="Tüm renkler"
+              value={/^#[0-9a-fA-F]{6}$/.test(pillow.hex) ? pillow.hex : "#f4efe6"}
+              onChange={(event) => chooseSuggestion(event.target.value, turkishColorName(event.target.value))}
+              className="h-12 min-w-0 flex-1 cursor-pointer rounded-2xl bg-white"
+            />
+          </div>
+          <div className="mt-3 grid grid-cols-6 gap-2 sm:grid-cols-9">
+            {colorSwatches.map((swatch) => (
+              <button
+                key={swatch}
+                type="button"
+                aria-label={turkishColorName(swatch)}
+                aria-pressed={pillow.hex.toLowerCase() === swatch}
+                onClick={() => chooseSuggestion(swatch, turkishColorName(swatch))}
+                className={`h-10 rounded-xl ring-2 ${
+                  pillow.hex.toLowerCase() === swatch ? "ring-[#241c16]" : "ring-transparent"
+                }`}
+                style={{ background: swatch }}
+              />
+            ))}
+          </div>
+          <p className="mt-4 text-[0.68rem] font-medium tracking-[0.14em] text-[#8a5a3b] uppercase">Kumaştan seç</p>
+          <div className="mt-2 flex gap-2 overflow-x-auto">
+            {fabrics
+              .filter((item) => !item.hidden)
+              .map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={pillow.id === item.id}
+                  onClick={() => chooseFabric(item.id)}
+                  className={`flex min-h-11 shrink-0 items-center gap-2 rounded-full bg-white py-1 pr-3 pl-1 text-sm ring-1 ${
+                    pillow.id === item.id ? "ring-[#241c16]" : "ring-[#e4d9cc]"
+                  }`}
+                >
+                  <span className="h-8 w-8 rounded-full" style={swatchStyle(item)} />
+                  {item.colorName || item.name}
+                </button>
+              ))}
+          </div>
+        </div>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-1 sm:px-6">
+        <button
+          type="button"
+          onClick={onUndo}
+          disabled={!canUndo}
+          aria-label="Kumaş seçimini geri al"
+          className="min-h-9 rounded-full bg-white px-3 text-sm ring-1 ring-[#e4d9cc] disabled:opacity-40"
+        >
+          Geri Al
+        </button>
+        <button
+          type="button"
+          onClick={onRedo}
+          disabled={!canRedo}
+          aria-label="Kumaş seçimini ileri al"
+          className="min-h-9 rounded-full bg-white px-3 text-sm ring-1 ring-[#e4d9cc] disabled:opacity-40"
+        >
+          İleri Al
+        </button>
       </div>
 
       {liftError ? (
@@ -543,21 +857,82 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
 
       {mode === "model" ? (
         <>
-          <div className="flex flex-wrap gap-2 px-4 py-1 sm:px-6">
-            {builtinSofas.map((item) => (
+          <div className="flex flex-wrap items-center gap-2 px-4 py-1 sm:px-6">
+            {sofaCategories.map((group) => (
+              <button
+                key={group.id}
+                type="button"
+                aria-pressed={sofaGroup === group.id}
+                onClick={() => setSofaGroup(group.id)}
+                className={`min-h-9 rounded-full px-3 text-[0.68rem] font-medium tracking-[0.14em] uppercase ${
+                  sofaGroup === group.id ? "bg-[#8a5a3b] text-white" : "bg-white text-[#5c534c] ring-1 ring-[#e4d9cc]"
+                }`}
+              >
+                {group.name}
+              </button>
+            ))}
+            <input
+              value={sofaQuery}
+              onChange={(event) => setSofaQuery(event.target.value)}
+              placeholder="Koltuk ara"
+              aria-label="Koltuk ara"
+              className="min-h-9 w-36 rounded-full bg-white px-3 font-serif text-sm tracking-wide ring-1 ring-[#e4d9cc] outline-none placeholder:text-[#b3a89d]"
+            />
+          </div>
+          <div className="flex max-w-full gap-2 overflow-x-auto px-3 py-1 sm:px-6">
+            {builtinSofas
+              .filter((item) => sofaGroup === "all" || item.category === sofaGroup)
+              .filter((item) => item.name.toLocaleLowerCase("tr").includes(sofaQuery.trim().toLocaleLowerCase("tr")))
+              .map((item) => (
               <SofaChip
                 key={item.id}
                 label={item.name}
                 active={item.id === activeSofaId}
-                onClick={() => setActiveSofaId(item.id)}
+                onClick={() => {
+                  setActiveSofaId(item.id);
+                  setMode("model");
+                }}
               />
             ))}
-            {customs.map((item) => (
+            {catalogSofas
+              .filter((item) => item.name.toLocaleLowerCase("tr").includes(sofaQuery.trim().toLocaleLowerCase("tr")))
+              .map((item) => (
               <SofaChip
                 key={item.id}
                 label={item.name}
                 active={item.id === activeSofaId}
-                onClick={() => setActiveSofaId(item.id)}
+                onClick={() => {
+                  setActiveSofaId(item.id);
+                  setMode("model");
+                }}
+              />
+            ))}
+            {customs
+              .filter((item) => sofaGroup === "all")
+              .filter((item) => item.name.toLocaleLowerCase("tr").includes(sofaQuery.trim().toLocaleLowerCase("tr")))
+              .map((item) => (
+              <SofaChip
+                key={item.id}
+                label={item.name}
+                active={item.id === activeSofaId}
+                onClick={() => {
+                  setActiveSofaId(item.id);
+                  setMode("model");
+                }}
+              />
+            ))}
+            {photoSofas
+              .filter((item) => item.name.toLocaleLowerCase("tr").includes(sofaQuery.trim().toLocaleLowerCase("tr")))
+              .map((item) => (
+              <SofaChip
+                key={item.id}
+                label={item.name}
+                active={item.id === activeSofaId}
+                onClick={() => {
+                  setActiveSofaId(item.id);
+                  setOpenedPhotoId(item.id);
+                  setMode("photo");
+                }}
               />
             ))}
             <button
@@ -608,6 +983,29 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                       : "Dosya seçilmedi"}
                   </span>
                 </div>
+                <div>
+                  <span className="mb-2 block text-xs font-medium tracking-[0.14em] text-[#8a5a3b] uppercase">Koltuk görseli</span>
+                  <button
+                    type="button"
+                    onClick={() => photoFileRef.current?.click()}
+                    className="min-h-10 rounded-full bg-[#fbf8f4] px-4 text-sm font-medium tracking-wide ring-1 ring-[#e4d9cc]"
+                  >
+                    Fotoğraf seç
+                  </button>
+                  <input
+                    ref={photoFileRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(event) => {
+                      setPhotoFile(event.target.files?.[0] ?? null);
+                      event.target.value = "";
+                    }}
+                    className="hidden"
+                  />
+                  <span className="mt-2 block text-sm tracking-wide text-[#5c534c]">
+                    {photoFile ? photoFile.name : "JPG veya PNG. Hesaba kalıcı yazılır."}
+                  </span>
+                </div>
               </div>
               {notice ? <p className="mt-3 text-sm tracking-wide text-[#8a5a3b]">{notice}</p> : null}
               <div className="mt-4 flex flex-wrap gap-3">
@@ -617,7 +1015,15 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                   onClick={() => void saveUploadedSofa()}
                   className="min-h-10 rounded-full bg-[#241c16] px-4 text-sm font-medium tracking-wide text-[#f7f2eb] disabled:opacity-60"
                 >
-                  {saving ? "Kaydediliyor..." : "Kaydet"}
+                  {saving ? "Kaydediliyor..." : "3D kaydet"}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void savePhotoSofa()}
+                  className="min-h-10 rounded-full bg-[#8a5a3b] px-4 text-sm font-medium tracking-wide text-white disabled:opacity-60"
+                >
+                  Görseli kaydet
                 </button>
                 <button
                   type="button"
@@ -641,10 +1047,47 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                   ))}
                 </div>
               ) : null}
+              {photoSofas.length > 0 ? (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {photoSofas.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => void removePhoto(item.id)}
+                      className="min-h-10 rounded-full bg-[#f8e8e2] px-3.5 text-sm tracking-wide text-[#7a3b2e]"
+                    >
+                      {item.name} · Sil
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <p className="mt-3 text-sm tracking-wide text-[#5c534c]">
+                {signedIn
+                  ? "Kumaş dokusu Kumaş Ekle’den, koltuk görseli buradan hesabınıza yazılır."
+                  : "Giriş yapınca koltuk görseli ve kendi kumaşınız hesapta kalır."}
+              </p>
             </div>
           ) : notice ? (
             <p className="px-6 pb-2 text-sm tracking-wide text-[#8a5a3b]">{notice}</p>
           ) : null}
+
+          <div className="flex flex-wrap gap-2 px-4 py-1 sm:px-6">
+            {lightPresets.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={lightPreset === preset.id}
+                onClick={() => setLightPreset(preset.id)}
+                className={`min-h-9 rounded-full px-3 text-[0.68rem] font-medium tracking-[0.12em] uppercase ${
+                  lightPreset === preset.id
+                    ? "bg-[#241c16] text-[#f7f2eb]"
+                    : "bg-white text-[#5c534c] ring-1 ring-[#e4d9cc]"
+                }`}
+              >
+                {preset.name}
+              </button>
+            ))}
+          </div>
 
           <div
             ref={stageRef}
@@ -656,7 +1099,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
           >
           <div
             className={`relative w-full min-w-0 px-3 sm:px-4 ${
-              stageFull ? "h-[min(62dvh,760px)]" : "h-[min(64dvh,780px)] min-h-[300px]"
+              stageFull ? "h-[min(62dvh,760px)]" : "h-[min(48dvh,780px)] min-h-[220px] sm:h-[min(64dvh,780px)] sm:min-h-[300px]"
             } ${ghost?.over ? "[&>div]:ring-4 [&>div]:ring-[#8a5a3b]" : ""}`}
             onDragOver={(event) => {
               event.preventDefault();
@@ -681,12 +1124,20 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
               const over = sceneRef.current?.hitTest(event.clientX, event.clientY) ?? false;
               sceneRef.current?.setHighlight(false);
               setGhost(null);
-              if (id && over) onSelect(id);
+              if (id && over) chooseFabric(id);
             }}
           >
             <SofaScene
               apiRef={sceneRef}
+              lightPreset={lightPreset}
               fabric={fabric}
+              pillow={pillow}
+              legId={leg}
+              bodyScale={bodyScale}
+              bodySheen={bodySheen}
+              pillowScale={pillowScale}
+              pillowSheen={pillowSheen}
+              sofaScale={sofaSize}
               model={sceneModel}
               room={{ wall: wallColor, rug: rugColor, curtain: curtainColor }}
               pieces={placed}
@@ -695,7 +1146,10 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
               selectedName={selectedName}
               onPose={writePose}
               onSelectPiece={setSelected}
-              onDropFabric={onSelect}
+              onClothHit={(hit) => {
+                if (hit === "pillow") openPillowPanel();
+              }}
+              onDropFabric={chooseFabric}
               onDragHover={(over) =>
                 setGhost((current) => (current ? { ...current, over } : current))
               }
@@ -708,37 +1162,21 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
               >
                 Görsel İndir
               </button>
-              {stageFull ? (
-                <button
-                  type="button"
-                  aria-label="Tam Ekrandan Çık"
-                  title="Tam Ekrandan Çık"
-                  onClick={() => void toggleStage()}
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-[#241c16] shadow-sm ring-1 ring-[#e4d9cc] backdrop-blur-md"
-                >
-                  <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden>
-                    <path
-                      d="M6 6l12 12M18 6L6 18"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void toggleStage()}
-                  className="min-h-10 rounded-full bg-[#241c16]/90 px-3.5 text-sm font-medium tracking-wide text-white shadow-sm backdrop-blur-md"
-                >
-                  Tam Ekran
-                </button>
-              )}
+              <button
+                type="button"
+                title="Tam Ekran"
+                aria-label={stageFull ? "Tam ekrandan çık" : "Tam Ekran"}
+                onClick={() => void toggleStage()}
+                className={`flex h-10 w-10 items-center justify-center rounded-full shadow-sm backdrop-blur-md ${
+                  stageFull ? "bg-white/90 text-[#241c16] ring-1 ring-[#e4d9cc]" : "bg-[#241c16]/90 text-white"
+                }`}
+              >
+                <FullscreenMark collapse={stageFull} />
+              </button>
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3">
+          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-2 px-3 pt-3 sm:gap-x-3 sm:px-4">
             <span className="flex items-baseline gap-2">
               <span className="text-[0.68rem] font-medium tracking-[0.16em] text-[#8a5a3b] uppercase">Seçili</span>
               <span className="font-serif text-sm tracking-wide">{selectedName}</span>
@@ -865,17 +1303,28 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
               </span>
             ) : null}
             {catalog === "sofa" ? (
-              <span className="flex flex-wrap gap-2">
-                {sofaChoices.map((choice) => (
-                  <button
-                    key={choice.style}
-                    type="button"
-                    onClick={() => addPiece(choice.name, { group: "sofa", style: choice.style })}
-                    className="min-h-10 rounded-full bg-white px-3.5 text-sm font-medium tracking-wide ring-1 ring-[#e4d9cc]"
-                  >
-                    {choice.name}
-                  </button>
-                ))}
+              <span className="flex w-full flex-wrap items-center gap-2">
+                {sofaCategories
+                  .filter((group) => group.id !== "all")
+                  .map((group) => (
+                    <span key={group.id} className="flex flex-wrap items-center gap-2">
+                      <span className="text-[0.68rem] font-medium tracking-[0.14em] text-[#8a5a3b] uppercase">
+                        {group.name}
+                      </span>
+                      {sofaChoices
+                        .filter((choice) => choice.category === group.id)
+                        .map((choice) => (
+                          <button
+                            key={choice.style}
+                            type="button"
+                            onClick={() => addPiece(choice.name, { group: "sofa", style: choice.style })}
+                            className="min-h-10 rounded-full bg-white px-3.5 font-serif text-sm tracking-wide ring-1 ring-[#e4d9cc]"
+                          >
+                            {choice.name}
+                          </button>
+                        ))}
+                    </span>
+                  ))}
               </span>
             ) : null}
             {catalog === "table" ? (
@@ -935,17 +1384,22 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
             />
           </div>
 
-          <div className="px-3 py-3 sm:px-4">
-            <div className="flex flex-wrap gap-3">
+          <div className="max-w-full px-3 py-3 sm:px-4">
+            <div className="grid grid-cols-2 gap-2 min-[900px]:flex min-[900px]:flex-wrap min-[900px]:gap-3">
               {visible.map((item) => {
-                const selected = item.id === fabric.id;
+                const selected = part === "pillow" ? item.id === pillow.id : part === "body" && item.id === fabric.id;
                 return (
-                  <button
+                  <div
                     key={item.id}
+                    className={`w-full min-w-0 rounded-2xl bg-white p-2 ring-1 min-[900px]:w-44 min-[900px]:max-w-[220px] ${
+                      selected ? "ring-4 ring-[#8a5a3b]" : "ring-[#e4d9cc]"
+                    }`}
+                  >
+                  <button
                     type="button"
                     draggable
                     aria-pressed={selected}
-                    onClick={() => onSelect(item.id)}
+                    onClick={() => chooseFabric(item.id)}
                     onDragStart={(event) => {
                       event.dataTransfer.setData("text/fabric-id", item.id);
                       event.dataTransfer.setData("text/plain", item.id);
@@ -967,9 +1421,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                         mode: "pending",
                       };
                     }}
-                    className={`flex min-h-16 w-[calc(50%-0.4rem)] min-w-[148px] max-w-[220px] touch-pan-y items-center gap-3 rounded-2xl bg-white p-2 text-left ring-1 sm:w-44 ${
-                      selected ? "ring-4 ring-[#8a5a3b]" : "ring-[#e4d9cc]"
-                    }`}
+                    className="flex min-h-14 w-full min-w-0 touch-pan-y items-center gap-2 text-left"
                   >
                     <span className="h-14 w-14 shrink-0 rounded-xl" style={swatchStyle(item)} />
                     <span className="min-w-0">
@@ -981,6 +1433,13 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                       </span>
                     </span>
                   </button>
+                  <FabricFacts
+                    fabric={item}
+                    compact
+                    favorite={favorites.includes(item.id)}
+                    onToggleFavorite={onToggleFavorite}
+                  />
+                  </div>
                 );
               })}
             </div>
@@ -1000,18 +1459,185 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
             </div>
           ) : null}
         </>
+      ) : mode === "room" ? (
+        <RoomTryOn
+          ref={roomRef}
+          fabric={fabric}
+          pillow={pillow}
+          sofaName={sofaLabel(activeSofaId, customs, catalogSofas, photoSofas)}
+          shape={
+            builtinSofas.find((item) => item.id === activeSofaId)?.shape ??
+            catalogSofas.find((item) => item.id === activeSofaId)?.shape ??
+            "modern"
+          }
+        />
       ) : (
         <Visualizer
           fabric={fabric}
+          pillow={pillow}
+          legId={leg}
+          part={part}
+          bodyScale={bodyScale}
+          bodySheen={bodySheen}
+          pillowScale={pillowScale}
+          pillowSheen={pillowSheen}
           fabrics={visible}
-          onSelectFabric={onSelect}
+          openedPhoto={photoSofas.find((item) => item.id === openedPhotoId) ?? null}
+          onSelectFabric={chooseFabric}
           onMoveToScene={(photo) => void movePhotoToScene(photo)}
           movingToScene={lifting}
         />
       )}
+
+      <OrderTools
+        fabric={fabric}
+        fabrics={fabrics}
+        sofaId={activeSofaId}
+        sofaName={sofaLabel(activeSofaId, customs, catalogSofas, photoSofas)}
+        captureImage={() =>
+          mode === "room" ? (roomRef.current?.capture() ?? "") : (sceneRef.current?.capturePng() ?? "")
+        }
+        onAddSwatch={onAddSwatch}
+      />
     </section>
   );
 });
+
+function clampSofaSize(value: number | undefined) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 1;
+  return Math.min(1.4, Math.max(0.7, value));
+}
+
+function sofaLabel(
+  id: string,
+  customs: { id: string; name: string }[],
+  catalogSofas: CatalogSofa[],
+  photoSofas: UserSofaPhoto[] = [],
+) {
+  return (
+    builtinSofas.find((item) => item.id === id)?.name ??
+    catalogSofas.find((item) => item.id === id)?.name ??
+    customs.find((item) => item.id === id)?.name ??
+    photoSofas.find((item) => item.id === id)?.name ??
+    "Koltuk"
+  );
+}
+
+function ClothBar({
+  part,
+  onPart,
+  suggestions,
+  pillowHex,
+  onSuggestion,
+  leg,
+  onLeg,
+  scale,
+  sheen,
+  onScale,
+  onSheen,
+}: {
+  part: ClothPart;
+  onPart: (part: ClothPart) => void;
+  suggestions: { name: string; tone: string; hex: string }[];
+  pillowHex: string;
+  onSuggestion: (hex: string, name: string) => void;
+  leg: LegFinish;
+  onLeg: (id: LegFinish) => void;
+  scale: number;
+  sheen: number;
+  onScale: (value: number) => void;
+  onSheen: (value: number) => void;
+}) {
+  return (
+    <div className="flex max-w-full flex-wrap items-center gap-2 px-3 pt-2 sm:px-6">
+      <div className="flex rounded-full bg-white p-1 ring-1 ring-[#e4d9cc]">
+        {(
+          [
+            ["body", "Gövde"],
+            ["pillow", "Kırlent"],
+            ["leg", "Ayak"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={part === id}
+            onClick={() => onPart(id)}
+            className={`min-h-9 rounded-full px-3 text-sm font-medium tracking-wide ${
+              part === id ? "bg-[#241c16] text-[#f7f2eb]" : "text-[#3f3832]"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {part === "leg" ? (
+        legFinishes.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={leg === item.id}
+            onClick={() => onLeg(item.id)}
+            className={`flex min-h-9 items-center gap-2 rounded-full px-3 text-sm font-medium tracking-wide ${
+              leg === item.id ? "bg-[#241c16] text-white" : "bg-white ring-1 ring-[#e4d9cc]"
+            }`}
+          >
+            <span className="h-4 w-4 rounded-full ring-1 ring-black/10" style={{ background: item.hex }} />
+            {item.name}
+          </button>
+        ))
+      ) : (
+        <>
+          <span className="text-[0.68rem] font-medium tracking-[0.14em] text-[#8a5a3b] uppercase">Yastık</span>
+          {suggestions.map((item) => (
+            <button
+              key={item.hex}
+              type="button"
+              aria-label={`${item.name}, ${item.tone}. Yalnız yastıklara uygula`}
+              aria-pressed={pillowHex.toLowerCase() === item.hex.toLowerCase()}
+              onClick={() => onSuggestion(item.hex, item.name)}
+              className={`flex min-h-9 items-center gap-2 rounded-full bg-white py-1 pr-3 pl-1 text-left ring-1 ${
+                pillowHex.toLowerCase() === item.hex.toLowerCase() ? "ring-[#241c16]" : "ring-[#e4d9cc]"
+              }`}
+            >
+              <span className="h-7 w-7 shrink-0 rounded-full" style={{ background: item.hex }} />
+              <span className="leading-tight">
+                <span className="block text-sm font-medium text-[#241c16]">{item.name}</span>
+                <span className="block text-[0.68rem] tracking-wide text-[#8a5a3b]">{item.tone}</span>
+              </span>
+            </button>
+          ))}
+          <label className="flex min-h-9 items-center gap-2 rounded-full bg-white px-3 text-sm tracking-wide ring-1 ring-[#e4d9cc]">
+            Desen
+            <input
+              type="range"
+              min={0.6}
+              max={2.4}
+              step={0.05}
+              value={scale}
+              aria-label="Desen sıklığı"
+              onChange={(event) => onScale(Number(event.target.value))}
+              className="h-3 w-24 accent-[#8a5a3b]"
+            />
+          </label>
+          <label className="flex min-h-9 items-center gap-2 rounded-full bg-white px-3 text-sm tracking-wide ring-1 ring-[#e4d9cc]">
+            Parlaklık
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={sheen}
+              aria-label="Yüzey parlaklığı"
+              onChange={(event) => onSheen(Number(event.target.value))}
+              className="h-3 w-24 accent-[#8a5a3b]"
+            />
+          </label>
+        </>
+      )}
+    </div>
+  );
+}
 
 function PieceButton({
   label,
@@ -1102,6 +1728,30 @@ function RoomSwatches({
         ))}
       </div>
     </div>
+  );
+}
+
+function FullscreenMark({ collapse }: { collapse: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
+      {collapse ? (
+        <path
+          d="M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+      ) : (
+        <path
+          d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+      )}
+    </svg>
   );
 }
 

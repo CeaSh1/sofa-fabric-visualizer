@@ -17,6 +17,7 @@ import {
   loadCareCards,
   loadCustomSofas,
   metersAt140ForSize,
+  metersForSofaText,
   saveCareCards,
   saveCustomSofas,
   emptyPieces,
@@ -296,7 +297,9 @@ function MeterTool({
                 </button>
               </div>
               <p className="text-base text-[#5c534c]">
-                {sofa.widthCm} × {sofa.depthCm} cm · 140 cm ende {formatMeter(metersAt140ForSize(sofa.widthCm, sofa.depthCm))}
+                {sofa.widthCm} × {sofa.depthCm} cm · 140 cm ende{" "}
+                {formatMeter(metersForSofaText(sofa.name)?.meters ?? metersAt140ForSize(sofa.widthCm, sofa.depthCm))}
+                {metersForSofaText(sofa.name) ? ` · ${metersForSofaText(sofa.name)?.title}` : ""}
               </p>
               <div className="mt-3 flex items-center gap-3">
                 <RoundButton
@@ -393,6 +396,15 @@ function MeterTool({
                 className="mt-2 min-h-14 w-full rounded-2xl bg-[#f7f2eb] px-4 text-xl"
               />
             </label>
+            {customName.trim() ? (
+              <p className="text-lg text-[#5c534c] sm:col-span-2">
+                {metersForSofaText(customName)
+                  ? `${metersForSofaText(customName)?.title} için tahmini ${formatMeter(metersForSofaText(customName)?.meters ?? 0)}`
+                  : customWidth > 0 && customDepth > 0
+                    ? `Ölçüye göre tahmini ${formatMeter(metersAt140ForSize(customWidth, customDepth))}`
+                    : "Berjer, ikili, üçlü, L köşe veya U koltuk yazınca metraj çıkar."}
+              </p>
+            ) : null}
             <label className="block text-lg font-semibold">
               Adet
               <input
@@ -1105,7 +1117,7 @@ function CustomerScenes({
           onChange={(event) => onName(event.target.value)}
           placeholder="Müşteri veya sahne adı"
           aria-label="Kayıt adı"
-          className="min-h-14 min-w-[16rem] flex-1 rounded-2xl bg-[#f7f2eb] px-4 text-xl"
+          className="min-h-14 w-full min-w-0 flex-1 rounded-2xl bg-[#f7f2eb] px-4 text-xl sm:w-auto"
         />
         <button
           type="submit"

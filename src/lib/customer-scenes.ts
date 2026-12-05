@@ -1,3 +1,4 @@
+import type { LegFinish } from "@/lib/cloth-parts";
 import { shrinkDataUrl } from "@/lib/image-file";
 import type { PiecePose, PlacedItem } from "@/lib/room-props";
 import { emptyPieces, type CustomSofa, type PieceCounts } from "@/lib/sales";
@@ -12,6 +13,15 @@ export type StudioSnapshot = {
   sofaPose: PiecePose;
   placed: PlacedItem[];
   selected: string;
+  pillowId?: string;
+  pillowHex?: string;
+  pillowName?: string;
+  leg?: LegFinish;
+  bodyScale?: number;
+  bodySheen?: number;
+  pillowScale?: number;
+  pillowSheen?: number;
+  sofaSize?: number;
 };
 
 export type SalesRecord = {
@@ -103,6 +113,15 @@ function normalizeScene(value: StudioSnapshot | undefined): StudioSnapshot | nul
     sofaPose: { x: pose.x, z: pose.z, yaw: pose.yaw },
     placed: Array.isArray(value.placed) ? value.placed : [],
     selected: value.selected || "sofa",
+    pillowId: value.pillowId,
+    pillowHex: value.pillowHex,
+    pillowName: value.pillowName,
+    leg: value.leg,
+    bodyScale: value.bodyScale,
+    bodySheen: value.bodySheen,
+    pillowScale: value.pillowScale,
+    pillowSheen: value.pillowSheen,
+    sofaSize: value.sofaSize,
   };
 }
 
