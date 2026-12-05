@@ -906,7 +906,7 @@ function SofaSceneComponent(
 
   if (error && !sceneReady) {
     return (
-      <div className="flex h-full items-center justify-center rounded-[28px] bg-[#e7dfd3] px-8 text-center text-xl leading-8 text-[#4d453f]">
+      <div className="flex h-full items-center justify-center rounded-[28px] bg-[#e7dfd3] px-8 text-center font-serif text-base leading-6 text-[#4d453f]">
         {error}
       </div>
     );
@@ -915,22 +915,22 @@ function SofaSceneComponent(
   return (
     <div className="relative h-full touch-none overflow-hidden rounded-[28px] bg-[#efe6da]">
       <div ref={mountRef} className="absolute inset-0" />
-      <p className="pointer-events-none absolute top-5 left-5 rounded-full bg-white/95 px-5 py-2 text-lg font-semibold text-[#241c16]">
-        {fabric.code} · {fabric.name}
+      <p className="pointer-events-none absolute top-4 left-4 max-w-[68%] truncate rounded-full bg-white/80 px-3 py-1 font-serif text-sm tracking-wide text-[#241c16] shadow-sm backdrop-blur-md">
+        {fabric.code}
+        <span className="ml-2 font-sans text-[0.7rem] font-medium tracking-[0.12em] text-[#8a5a3b] uppercase">
+          {fabric.name}
+        </span>
       </p>
-      <p className="pointer-events-none absolute top-20 left-5 rounded-full bg-[#8a5a3b] px-5 py-2 text-lg font-semibold text-white">
-        Seçili: {selectedName}
-      </p>
-      <p className="pointer-events-none absolute bottom-20 left-5 rounded-full bg-[#241c16]/90 px-5 py-2 text-lg text-white">
-        Ürünü taşıyın, halkayı çevirin
+      <p className="pointer-events-none absolute top-[3.15rem] left-4 rounded-full bg-[#241c16]/70 px-3 py-1 text-[0.68rem] font-medium tracking-[0.16em] text-white uppercase backdrop-blur-md">
+        {selectedName}
       </p>
       {loadingModel ? (
-        <p className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/95 px-5 py-2 text-lg font-semibold">
-          Koltuk açılıyor...
+        <p className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/85 px-3 py-1 font-serif text-sm tracking-wide">
+          Açılıyor
         </p>
       ) : null}
       {error && sceneReady ? (
-        <p className="absolute bottom-20 left-1/2 max-w-md -translate-x-1/2 rounded-2xl bg-[#f8e8e2] px-4 py-2 text-center text-lg text-[#7a3b2e]">
+        <p className="absolute bottom-16 left-1/2 max-w-sm -translate-x-1/2 rounded-full bg-[#f8e8e2]/95 px-3 py-1 text-center text-sm text-[#7a3b2e]">
           {error}
         </p>
       ) : null}
@@ -952,7 +952,7 @@ function SceneButton({ label, onClick }: { label: string; onClick: () => void })
     <button
       type="button"
       onClick={onClick}
-      className="min-h-12 rounded-full bg-white px-5 text-lg font-semibold text-[#241c16] shadow-md ring-1 ring-[#e4d9cc]"
+      className="min-h-10 rounded-full bg-white/90 px-3.5 text-sm font-medium tracking-wide text-[#241c16] shadow-sm ring-1 ring-[#e4d9cc] backdrop-blur-md"
     >
       {label}
     </button>

@@ -45,8 +45,8 @@ import {
 const SofaScene = dynamic(() => import("@/components/SofaScene"), {
   ssr: false,
   loading: () => (
-    <div className="flex h-full items-center justify-center rounded-[28px] bg-[#efe6da] text-xl text-[#5c534c]">
-      Koltuk hazırlanıyor...
+    <div className="flex h-full items-center justify-center rounded-[28px] bg-[#efe6da] font-serif text-sm tracking-wide text-[#5c534c]">
+      Hazırlanıyor
     </div>
   ),
 });
@@ -483,7 +483,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
         });
         setLiftText(null);
         setLifting(false);
-        setNotice("Koltuk 3D sahnede. Sürükleyerek çevirin, yakınlaştırın. Kumaş yüzeye uygulanır.");
+        setNotice("Koltuk sahneye eklendi.");
         return;
       }
       throw new Error("3D model dört dakikada hazır olmadı. Yeniden deneyin.");
@@ -503,7 +503,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
             type="button"
             aria-pressed={mode === "model"}
             onClick={() => setMode("model")}
-            className={`min-h-12 rounded-full px-6 text-lg font-semibold ${
+            className={`min-h-10 rounded-full px-4 text-sm font-medium tracking-wide ${
               mode === "model" ? "bg-[#241c16] text-[#f7f2eb]" : "text-[#3f3832]"
             }`}
           >
@@ -513,22 +513,17 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
             type="button"
             aria-pressed={mode === "photo"}
             onClick={() => setMode("photo")}
-            className={`min-h-12 rounded-full px-6 text-lg font-semibold ${
+            className={`min-h-10 rounded-full px-4 text-sm font-medium tracking-wide ${
               mode === "photo" ? "bg-[#241c16] text-[#f7f2eb]" : "text-[#3f3832]"
             }`}
           >
             Fotoğraf
           </button>
         </div>
-        <p className="text-lg text-[#5c534c]">
-          {mode === "model"
-            ? "Koltuk seçin. Kumaşı tutup modelin üzerine bırakın."
-            : "Fotoğraf yükleyin, önce ve sonrayı karşılaştırın."}
-        </p>
       </div>
 
       {liftError ? (
-        <p role="alert" className="mx-6 mt-3 rounded-2xl bg-[#f8e8e2] px-5 py-3 text-lg leading-7 text-[#7a3b2e]">
+        <p role="alert" className="mx-6 mt-3 rounded-2xl bg-[#f8e8e2] px-4 py-2.5 text-sm leading-6 text-[#7a3b2e]">
           {liftError}
         </p>
       ) : null}
@@ -537,9 +532,9 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#241c16]/55 p-6">
           <div role="status" className="max-w-xl rounded-3xl bg-white px-8 py-6 text-center shadow-xl">
             <div className="mx-auto h-12 w-12 animate-spin rounded-full border-4 border-[#e4d9cc] border-t-[#8a5a3b]" />
-            <p className="mt-4 text-2xl font-semibold text-[#241c16]">3D model hazırlanıyor</p>
-            <p className="mt-2 text-lg leading-7 text-[#5c534c]">{liftText}</p>
-            <p className="mt-2 text-lg text-[#8a5a3b]">
+            <p className="mt-4 font-serif text-xl tracking-wide text-[#241c16]">3D model</p>
+            <p className="mt-2 text-sm leading-6 text-[#5c534c]">{liftText}</p>
+            <p className="mt-2 text-sm tracking-wide text-[#8a5a3b]">
               {elapsed < 60 ? `${elapsed} saniye` : `${Math.floor(elapsed / 60)} dk ${elapsed % 60} sn`}
             </p>
           </div>
@@ -571,7 +566,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                 setPanelOpen((open) => !open);
                 setNotice(null);
               }}
-              className="min-h-12 shrink-0 rounded-full bg-[#241c16] px-5 text-lg font-semibold text-[#f7f2eb]"
+              className="min-h-10 shrink-0 rounded-full bg-[#241c16] px-4 text-sm font-medium tracking-wide text-[#f7f2eb]"
             >
               Koltuk ekle
             </button>
@@ -579,26 +574,23 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
 
           {panelOpen ? (
             <div className="mx-6 mb-3 rounded-3xl bg-white px-5 py-4 ring-1 ring-[#e4d9cc]">
-              <h2 className="font-serif text-3xl">Yeni koltuk</h2>
-              <p className="mt-1 text-lg leading-7 text-[#5c534c]">
-                .glb tek dosya yeter. .gltf kullanıyorsanız yanındaki .bin ve resimleri de seçin.
-              </p>
+              <h2 className="font-serif text-2xl tracking-wide">Yeni koltuk</h2>
               <div className="mt-4 grid gap-4 md:grid-cols-2">
                 <label className="block">
-                  <span className="mb-2 block text-lg font-semibold">Koltuk adı</span>
+                  <span className="mb-2 block text-xs font-medium tracking-[0.14em] text-[#8a5a3b] uppercase">Koltuk adı</span>
                   <input
                     value={sofaName}
                     onChange={(event) => setSofaName(event.target.value)}
                     placeholder="Mağaza köşe takımı"
-                    className="min-h-14 w-full rounded-2xl bg-[#fbf8f4] px-4 text-xl ring-1 ring-[#e4d9cc] outline-none"
+                    className="min-h-11 w-full rounded-2xl bg-[#fbf8f4] px-4 font-serif text-base ring-1 ring-[#e4d9cc] outline-none"
                   />
                 </label>
                 <div>
-                  <span className="mb-2 block text-lg font-semibold">3D dosya</span>
+                  <span className="mb-2 block text-xs font-medium tracking-[0.14em] text-[#8a5a3b] uppercase">3D dosya</span>
                   <button
                     type="button"
                     onClick={() => fileRef.current?.click()}
-                    className="min-h-14 rounded-full bg-[#fbf8f4] px-6 text-lg font-semibold ring-1 ring-[#e4d9cc]"
+                    className="min-h-10 rounded-full bg-[#fbf8f4] px-4 text-sm font-medium tracking-wide ring-1 ring-[#e4d9cc]"
                   >
                     Dosya seç
                   </button>
@@ -610,27 +602,27 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                     onChange={(event) => setPickedFiles(Array.from(event.target.files ?? []))}
                     className="hidden"
                   />
-                  <span className="mt-2 block text-base text-[#5c534c]">
+                  <span className="mt-2 block text-sm tracking-wide text-[#5c534c]">
                     {pickedFiles.length > 0
                       ? pickedFiles.map((file) => file.name).join(", ")
                       : "Dosya seçilmedi"}
                   </span>
                 </div>
               </div>
-              {notice ? <p className="mt-3 text-lg font-semibold text-[#8a5a3b]">{notice}</p> : null}
+              {notice ? <p className="mt-3 text-sm tracking-wide text-[#8a5a3b]">{notice}</p> : null}
               <div className="mt-4 flex flex-wrap gap-3">
                 <button
                   type="button"
                   disabled={saving}
                   onClick={() => void saveUploadedSofa()}
-                  className="min-h-12 rounded-full bg-[#241c16] px-6 text-lg font-semibold text-[#f7f2eb] disabled:opacity-60"
+                  className="min-h-10 rounded-full bg-[#241c16] px-4 text-sm font-medium tracking-wide text-[#f7f2eb] disabled:opacity-60"
                 >
                   {saving ? "Kaydediliyor..." : "Kaydet"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPanelOpen(false)}
-                  className="min-h-12 rounded-full bg-white px-6 text-lg font-semibold ring-1 ring-[#e4d9cc]"
+                  className="min-h-10 rounded-full bg-white px-4 text-sm font-medium tracking-wide ring-1 ring-[#e4d9cc]"
                 >
                   Kapat
                 </button>
@@ -642,7 +634,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                       key={item.id}
                       type="button"
                       onClick={() => void removeSofa(item.id)}
-                      className="min-h-11 rounded-full bg-[#f8e8e2] px-4 text-lg text-[#7a3b2e]"
+                      className="min-h-10 rounded-full bg-[#f8e8e2] px-3.5 text-sm tracking-wide text-[#7a3b2e]"
                     >
                       {item.name} · Sil
                     </button>
@@ -651,7 +643,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
               ) : null}
             </div>
           ) : notice ? (
-            <p className="px-6 pb-2 text-lg font-semibold text-[#8a5a3b]">{notice}</p>
+            <p className="px-6 pb-2 text-sm tracking-wide text-[#8a5a3b]">{notice}</p>
           ) : null}
 
           <div
@@ -708,16 +700,11 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                 setGhost((current) => (current ? { ...current, over } : current))
               }
             />
-            {ghost?.over ? (
-              <p className="pointer-events-none absolute top-8 left-1/2 z-10 -translate-x-1/2 rounded-full bg-[#8a5a3b] px-5 py-2 text-lg font-semibold text-white">
-                Bırakın, kumaş uygulansın
-              </p>
-            ) : null}
-            <div className={`absolute z-20 flex gap-2 ${stageFull ? "top-4 right-4" : "top-6 right-8"}`}>
+            <div className={`absolute z-20 flex gap-2 ${stageFull ? "top-4 right-4" : "top-4 right-6"}`}>
               <button
                 type="button"
                 onClick={downloadScene}
-                className="min-h-14 rounded-full bg-white px-5 text-xl font-semibold text-[#241c16] shadow-lg ring-1 ring-[#e4d9cc]"
+                className="min-h-10 rounded-full bg-white/90 px-3.5 text-sm font-medium tracking-wide text-[#241c16] shadow-sm ring-1 ring-[#e4d9cc] backdrop-blur-md"
               >
                 Görsel İndir
               </button>
@@ -727,7 +714,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                   aria-label="Tam Ekrandan Çık"
                   title="Tam Ekrandan Çık"
                   onClick={() => void toggleStage()}
-                  className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-[#241c16] shadow-lg ring-1 ring-[#e4d9cc]"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-[#241c16] shadow-sm ring-1 ring-[#e4d9cc] backdrop-blur-md"
                 >
                   <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden>
                     <path
@@ -743,7 +730,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                 <button
                   type="button"
                   onClick={() => void toggleStage()}
-                  className="min-h-14 rounded-full bg-[#241c16] px-6 text-xl font-semibold text-white shadow-lg"
+                  className="min-h-10 rounded-full bg-[#241c16]/90 px-3.5 text-sm font-medium tracking-wide text-white shadow-sm backdrop-blur-md"
                 >
                   Tam Ekran
                 </button>
@@ -752,12 +739,15 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3">
-            <span className="text-lg font-semibold">Seçili: {selectedName}</span>
+            <span className="flex items-baseline gap-2">
+              <span className="text-[0.68rem] font-medium tracking-[0.16em] text-[#8a5a3b] uppercase">Seçili</span>
+              <span className="font-serif text-sm tracking-wide">{selectedName}</span>
+            </span>
             <MoveButton label="Sol" onClick={() => nudgePiece(-0.28, 0)} />
             <MoveButton label="Sağ" onClick={() => nudgePiece(0.28, 0)} />
             <MoveButton label="İleri" onClick={() => nudgePiece(0, -0.28)} />
             <MoveButton label="Geri" onClick={() => nudgePiece(0, 0.28)} />
-            <label className="flex min-h-12 items-center gap-3 rounded-full bg-white px-4 text-lg font-semibold ring-1 ring-[#e4d9cc]">
+            <label className="flex min-h-10 items-center gap-3 rounded-full bg-white px-3.5 text-sm font-medium tracking-wide ring-1 ring-[#e4d9cc]">
               Açı
               <input
                 type="range"
@@ -775,7 +765,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
               type="button"
               onClick={undoPiece}
               disabled={placed.length === 0}
-              className="min-h-14 rounded-full bg-[#7a3b2e] px-6 text-xl font-semibold text-white shadow-sm disabled:opacity-40"
+              className="min-h-10 rounded-full bg-[#7a3b2e] px-4 text-sm font-medium tracking-wide text-white shadow-sm disabled:opacity-40"
             >
               Geri Al
             </button>
@@ -783,7 +773,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
               type="button"
               aria-pressed={selected === "sofa"}
               onClick={() => setSelected("sofa")}
-              className={`min-h-14 rounded-full px-5 text-xl font-semibold ${
+              className={`min-h-10 rounded-full px-3.5 text-sm font-medium tracking-wide ${
                 selected === "sofa" ? "bg-[#8a5a3b] text-white" : "bg-white ring-1 ring-[#e4d9cc]"
               }`}
             >
@@ -801,7 +791,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                 type="button"
                 aria-expanded={catalog === id}
                 onClick={() => setCatalog((current) => (current === id ? null : id))}
-                className={`min-h-14 rounded-full px-6 text-xl font-semibold ${
+                className={`min-h-10 rounded-full px-4 text-sm font-medium tracking-wide ${
                   catalog === id ? "bg-[#241c16] text-white" : "bg-white ring-1 ring-[#e4d9cc]"
                 }`}
               >
@@ -812,7 +802,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
               type="button"
               aria-expanded={standOpen || placed.some((item) => item.id === selected && item.kind.group === "tv")}
               onClick={() => (standOpen ? setStandOpen(false) : openStandColors())}
-              className={`min-h-14 rounded-full px-5 text-xl font-semibold ${
+              className={`min-h-10 rounded-full px-3.5 text-sm font-medium tracking-wide ${
                 standOpen ? "bg-[#241c16] text-white" : "bg-white ring-1 ring-[#e4d9cc]"
               }`}
             >
@@ -847,7 +837,6 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
             />
             {standOpen || placed.some((item) => item.id === selected && item.kind.group === "tv") ? (
               <span className="flex w-full flex-wrap items-center gap-2">
-                <span className="text-lg font-semibold">Sehpa rengi</span>
                 {standFinishes.map((finish) => {
                   const active = placed.some(
                     (item) =>
@@ -861,7 +850,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                       type="button"
                       aria-pressed={active}
                       onClick={() => setStandFinish(finish.id)}
-                      className={`flex min-h-14 items-center gap-2 rounded-full px-4 text-lg font-semibold ${
+                      className={`flex min-h-10 items-center gap-2 rounded-full px-3 text-sm font-medium tracking-wide ${
                         active ? "bg-[#241c16] text-white" : "bg-white ring-1 ring-[#e4d9cc]"
                       }`}
                     >
@@ -882,7 +871,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                     key={choice.style}
                     type="button"
                     onClick={() => addPiece(choice.name, { group: "sofa", style: choice.style })}
-                    className="min-h-12 rounded-full bg-white px-4 text-lg font-semibold ring-1 ring-[#e4d9cc]"
+                    className="min-h-10 rounded-full bg-white px-3.5 text-sm font-medium tracking-wide ring-1 ring-[#e4d9cc]"
                   >
                     {choice.name}
                   </button>
@@ -896,7 +885,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                     key={choice.style}
                     type="button"
                     onClick={() => addPiece(choice.name, { group: "table", style: choice.style })}
-                    className="min-h-12 rounded-full bg-white px-4 text-lg font-semibold ring-1 ring-[#e4d9cc]"
+                    className="min-h-10 rounded-full bg-white px-3.5 text-sm font-medium tracking-wide ring-1 ring-[#e4d9cc]"
                   >
                     {choice.name}
                   </button>
@@ -910,7 +899,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                     key={choice.style}
                     type="button"
                     onClick={() => addPiece(choice.name, { group: "rug", style: choice.style })}
-                    className="min-h-12 rounded-full bg-white px-4 text-lg font-semibold ring-1 ring-[#e4d9cc]"
+                    className="min-h-10 rounded-full bg-white px-3.5 text-sm font-medium tracking-wide ring-1 ring-[#e4d9cc]"
                   >
                     {choice.name}
                   </button>
@@ -930,7 +919,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                   type="button"
                   aria-pressed={roomPart === id}
                   onClick={() => setRoomPart(id)}
-                  className={`min-h-10 rounded-full px-4 text-lg font-semibold ${
+                  className={`min-h-9 rounded-full px-3.5 text-sm font-medium tracking-wide ${
                     roomPart === id ? "bg-[#8a5a3b] text-white" : "text-[#3f3832]"
                   }`}
                 >
@@ -939,7 +928,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
               ))}
             </div>
             <RoomSwatches
-              label={roomPart === "wall" ? "Duvar" : roomPart === "curtain" ? "Cam/Perde" : "Zemin"}
+              label={roomPart === "wall" ? "Duvar" : roomPart === "curtain" ? "Perde" : "Zemin"}
               options={roomOptions}
               value={roomValue}
               onChange={setRoomValue}
@@ -984,10 +973,10 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
                   >
                     <span className="h-14 w-14 shrink-0 rounded-xl" style={swatchStyle(item)} />
                     <span className="min-w-0">
-                      <span className="block truncate text-sm font-semibold text-[#8a5a3b]">
+                      <span className="block truncate text-[0.68rem] font-medium tracking-[0.12em] text-[#8a5a3b] uppercase">
                         {item.code}
                       </span>
-                      <span className="block truncate text-base font-semibold text-[#241c16]">
+                      <span className="block truncate font-serif text-sm tracking-wide text-[#241c16]">
                         {item.name}
                       </span>
                     </span>
@@ -1007,7 +996,7 @@ export const SofaStudio = forwardRef<StudioHandle, SofaStudioProps>(function Sof
               style={{ left: ghost.x + 16, top: ghost.y - 36 }}
             >
               <span className="h-12 w-12 rounded-xl" style={swatchStyle(ghostFabric)} />
-              <span className="pr-2 text-lg font-semibold">{ghostFabric.name}</span>
+              <span className="pr-2 font-serif text-sm tracking-wide">{ghostFabric.name}</span>
             </div>
           ) : null}
         </>
@@ -1047,7 +1036,7 @@ function PieceButton({
         type="button"
         aria-pressed={selected}
         onClick={onPick}
-        className={`min-h-12 px-4 text-lg font-semibold ${
+        className={`min-h-10 px-3.5 text-sm font-medium tracking-wide ${
           on ? "bg-[#241c16] text-white" : "bg-white text-[#241c16]"
         }`}
       >
@@ -1058,7 +1047,7 @@ function PieceButton({
           type="button"
           aria-label={`${label} kaldır`}
           onClick={onRemove}
-          className="min-h-12 bg-[#f8e8e2] px-3 text-lg font-semibold text-[#7a3b2e]"
+          className="min-h-10 bg-[#f8e8e2] px-3 text-sm font-medium tracking-wide text-[#7a3b2e]"
         >
           Kaldır
         </button>
@@ -1072,7 +1061,7 @@ function MoveButton({ label, onClick }: { label: string; onClick: () => void }) 
     <button
       type="button"
       onClick={onClick}
-      className="min-h-12 rounded-full bg-white px-4 text-lg font-semibold ring-1 ring-[#e4d9cc]"
+      className="min-h-10 rounded-full bg-white px-3.5 text-sm font-medium tracking-wide ring-1 ring-[#e4d9cc]"
     >
       {label}
     </button>
@@ -1093,9 +1082,9 @@ function RoomSwatches({
   const current = options.find((item) => item.hex === value) ?? options[0];
   return (
     <div className="flex max-w-full flex-wrap items-center gap-2">
-      <p className="shrink-0 text-lg text-[#241c16]">
-        <span className="font-semibold">{label}</span>
-        <span className="ml-2 text-[#5c534c]">{current.name}</span>
+      <p className="shrink-0 text-sm tracking-wide text-[#241c16]">
+        <span className="text-[0.68rem] font-medium tracking-[0.16em] text-[#8a5a3b] uppercase">{label}</span>
+        <span className="ml-2 font-serif">{current.name}</span>
       </p>
       <div className="flex flex-wrap gap-2">
         {options.map((item) => (
@@ -1130,7 +1119,7 @@ function SofaChip({
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`min-h-12 shrink-0 rounded-full px-5 text-lg font-semibold ${
+      className={`min-h-10 shrink-0 rounded-full px-3.5 font-serif text-sm tracking-wide ${
         active ? "bg-[#8a5a3b] text-white" : "bg-white text-[#241c16] ring-1 ring-[#e4d9cc]"
       }`}
     >

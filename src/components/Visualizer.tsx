@@ -496,11 +496,6 @@ export function Visualizer({
             role="img"
             aria-label="Koltuk önizlemesi. Sol taraf eski hali, sağ taraf seçilen kumaş."
           >
-            {fabricHover ? (
-              <span className="pointer-events-none absolute top-5 left-1/2 z-30 -translate-x-1/2 rounded-full bg-[#8a5a3b] px-5 py-2 text-lg font-semibold text-white">
-                Kumaşı bırakın
-              </span>
-            ) : null}
             <canvas ref={afterViewRef} className="absolute inset-0 h-full w-full" />
             <canvas
               ref={beforeViewRef}
@@ -524,26 +519,23 @@ export function Visualizer({
             />
             {mode === "compare" ? (
               <>
-                <span className="pointer-events-none absolute top-5 left-5 z-20 rounded-full bg-white/95 px-5 py-2 text-lg font-semibold text-[#241c16]">
+                <span className="pointer-events-none absolute top-4 left-4 z-20 rounded-full bg-white/80 px-3 py-1 text-[0.68rem] font-medium tracking-[0.16em] text-[#241c16] uppercase backdrop-blur-md">
                   Önce
                 </span>
-                <span className="pointer-events-none absolute top-5 right-5 z-20 rounded-full bg-[#241c16]/95 px-5 py-2 text-lg font-semibold text-white">
+                <span className="pointer-events-none absolute top-4 right-4 z-20 rounded-full bg-[#241c16]/75 px-3 py-1 text-[0.68rem] font-medium tracking-[0.16em] text-white uppercase backdrop-blur-md">
                   Sonra
                 </span>
               </>
             ) : (
-              <span className="pointer-events-none absolute top-5 left-5 z-20 rounded-full bg-white/95 px-5 py-2 text-lg font-semibold text-[#241c16]">
-                Kumaşı boyayın
+              <span className="pointer-events-none absolute top-4 left-4 z-20 rounded-full bg-white/80 px-3 py-1 text-[0.68rem] font-medium tracking-[0.16em] text-[#241c16] uppercase backdrop-blur-md">
+                Boya
               </span>
             )}
             {dressing ? (
               <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#241c16]/55 p-6">
                 <div role="status" className="max-w-xl rounded-3xl bg-white px-8 py-6 text-center shadow-xl">
                   <div className="mx-auto h-12 w-12 animate-spin rounded-full border-4 border-[#e4d9cc] border-t-[#8a5a3b]" />
-                  <p className="mt-4 text-2xl font-semibold text-[#241c16]">Kumaş giydiriliyor</p>
-                  <p className="mt-2 text-lg leading-7 text-[#5c534c]">
-                    Dikişler, kıvrımlar ve oda ışığı korunuyor. Bu biraz sürebilir.
-                  </p>
+                  <p className="mt-4 font-serif text-xl tracking-wide text-[#241c16]">Kumaş giydiriliyor</p>
                 </div>
               </div>
             ) : null}
@@ -666,13 +658,6 @@ export function Visualizer({
             </>
           )}
         </div>
-
-        {maskEmpty && !usingSample ? (
-          <p className="text-lg leading-8 text-[#4d453f]">
-            Minder ve kolçakların üstünü boyayın. Duvar, yer ve ahşap olduğu
-            gibi kalır. Bitince Karşılaştır düğmesine basın.
-          </p>
-        ) : null}
 
         {fabrics.length > 0 ? (
           <div className="flex flex-wrap gap-2">
