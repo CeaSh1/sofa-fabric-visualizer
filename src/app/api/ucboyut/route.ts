@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
+import { fal } from "@fal-ai/client";
 import { corsHeaders, withCors } from "@/lib/cors";
-
-export const maxDuration = 60;
 
 const MODEL = "fal-ai/hunyuan3d/v2";
 const QUEUE_APP = "fal-ai/hunyuan3d";
@@ -36,7 +35,7 @@ function turkishError(status: number, detail: string) {
     return `fal.ai hesabında bakiye bitmiş görünüyor. Panelden bakiye ekleyip yeniden deneyin. ${model}`;
   }
   if (status === 401) {
-    return `fal.ai anahtarı kabul edilmedi. .env.local içindeki FAL_KEY değerini kontrol edin. ${model}`;
+    return `fal.ai anahtarı kabul edilmedi. Vercel içindeki FAL_KEY değerini kontrol edin. ${model}`;
   }
   if (status === 404 || text.includes("not found")) {
     return `fal.ai bu 3D modelini bulamadı. ${model}`;
@@ -71,10 +70,12 @@ async function handlePost(request: Request) {
   const key = process.env.FAL_KEY?.trim();
   if (!key) {
     return NextResponse.json(
-      { error: "Sunucuda FAL_KEY yok. .env.local dosyasını kontrol edip uygulamayı yeniden başlatın." },
+      { error: "Sunucuda FAL_KEY yok. Ortam değişkenlerini kontrol edin." },
       { status: 500 },
     );
   }
+
+  fal.config({ credentials: key });
 
   let form: FormData;
   try {
@@ -100,48 +101,43 @@ async function handlePost(request: Request) {
     return NextResponse.json({ error: "Yalnızca fotoğraf dosyası gönderilebilir." }, { status: 400 });
   }
 
-  const bytes = Buffer.from(await photo.arrayBuffer());
-  const imageUrl = `data:${photo.type};base64,${bytes.toString("base64")}`;
-
-  let falResponse: Response;
+  // 1. Fotoğrafı büyük base64 yerine hızlıca Fal.ai Storage'a yükle
+  let uploadedUrl: string;
   try {
-    falResponse = await fetch(`https://queue.fal.run/${MODEL}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Key ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        input_image_url: imageUrl,
-        textured_mesh: false,
-      }),
-      signal: AbortSignal.timeout(40_000),
-    });
-  } catch {
+    uploadedUrl = await fal.storage.upload(photo);
+  } catch (err) {
+    console.error("fal.ai storage upload hatası:", err);
     return NextResponse.json(
-      { error: "fal.ai'ye ulaşılamadı. Bağlantınızı kontrol edip yeniden deneyin." },
-      { status: 504 },
-    );
-  }
-
-  const payload = (await falResponse.json().catch(() => null)) as { request_id?: string } | null;
-  if (!falResponse.ok || !payload?.request_id) {
-    const detail = falDetail(payload);
-    console.error("fal.ai 3d başlatma hatası", falResponse.status, detail || "(ayrıntı yok)");
-    return NextResponse.json(
-      { error: turkishError(falResponse.status, detail) },
+      { error: "Fotoğraf fal.ai sunucusuna yüklenemedi. FAL_KEY veya bağlantıyı kontrol edin." },
       { status: 502 },
     );
   }
 
-  return NextResponse.json({ requestId: payload.request_id });
+  // 2. Kuyruğa sadece kısa URL gönder (saniyeler içinde döner)
+  try {
+    const { request_id } = await fal.queue.submit(MODEL, {
+      input: {
+        input_image_url: uploadedUrl,
+        textured_mesh: false,
+      },
+    });
+    return NextResponse.json({ requestId: request_id });
+  } catch (err: unknown) {
+    const status = (err as { status?: number })?.status ?? 502;
+    const detail = err instanceof Error ? err.message : String(err);
+    console.error("fal.ai 3d başlatma hatası:", status, detail);
+    return NextResponse.json(
+      { error: turkishError(status, detail) },
+      { status: 502 },
+    );
+  }
 }
 
 async function handleGet(request: Request) {
   const key = process.env.FAL_KEY?.trim();
   if (!key) {
     return NextResponse.json(
-      { error: "Sunucuda FAL_KEY yok. .env.local dosyasını kontrol edip uygulamayı yeniden başlatın." },
+      { error: "Sunucuda FAL_KEY yok." },
       { status: 500 },
     );
   }
@@ -154,8 +150,8 @@ async function handleGet(request: Request) {
   let statusResponse: Response;
   try {
     statusResponse = await fetch(`https://queue.fal.run/${QUEUE_APP}/requests/${requestId}/status`, {
-      headers: { "Authorization": `Key ${key}` },
-      signal: AbortSignal.timeout(20_000),
+      headers: { Authorization: `Key ${key}` },
+      signal: AbortSignal.timeout(8_000),
     });
   } catch {
     return NextResponse.json(
@@ -192,7 +188,7 @@ async function handleGet(request: Request) {
   try {
     resultResponse = await fetch(`https://queue.fal.run/${QUEUE_APP}/requests/${requestId}`, {
       headers: { Authorization: `Key ${key}` },
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(8_000),
     });
   } catch {
     return NextResponse.json(
@@ -213,7 +209,7 @@ async function handleGet(request: Request) {
   }
 
   try {
-    const fileResponse = await fetch(remoteUrl, { signal: AbortSignal.timeout(40_000) });
+    const fileResponse = await fetch(remoteUrl, { signal: AbortSignal.timeout(8_000) });
     if (!fileResponse.ok) {
       return NextResponse.json(
         { error: "3D dosya indirilemedi. Yeniden deneyin." },
@@ -221,19 +217,6 @@ async function handleGet(request: Request) {
       );
     }
     const bytes = new Uint8Array(await fileResponse.arrayBuffer());
-    if (bytes.byteLength < 20 || bytes.byteLength > 80_000_000) {
-      return NextResponse.json(
-        { error: "Gelen 3D dosya kullanılamıyor. Yeniden deneyin." },
-        { status: 502 },
-      );
-    }
-    const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
-    if (magic !== "glTF") {
-      return NextResponse.json(
-        { error: "fal.ai GLB modeli yerine başka bir dosya döndürdü. Yeniden deneyin." },
-        { status: 502 },
-      );
-    }
     return new NextResponse(bytes, {
       headers: { "Content-Type": "model/gltf-binary" },
     });
